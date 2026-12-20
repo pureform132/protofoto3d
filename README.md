@@ -22,8 +22,8 @@ Sin clave de IA configurada, la app funciona en modo ejemplo/manual (3D y solver
 - Funciones de servidor en `/api` (`analyze.js`, `chat.js`).
 - Variables de entorno (Settings → Environment Variables), **nunca en el código**:
   - `AI_API_KEY` — tu clave (sirve también `OPENAI_API_KEY`)
-  - `AI_BASE_URL` — endpoint compatible con OpenAI. Default: `https://api.openai.com/v1`
-  - `AI_MODEL` — modelo con visión. Default: `gpt-4o-mini`
+  - `AI_BASE_URL` — endpoint compatible con OpenAI. Default: `https://api.subq.ai/v1` (SubQ Savant)
+  - `AI_MODEL` — modelo con visión. Default: `subq-savant-latest`
 
 ## Nota de seguridad
 La clave vive solo como variable de entorno en Vercel. Si alguna vez la compartiste en un chat público, rota tu clave en el panel del proveedor.

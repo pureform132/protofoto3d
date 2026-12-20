@@ -27,7 +27,7 @@ export default async function handler(req, res) {
           'Sé didáctico: menciona la ley de Ohm/Kirchhoff cuando aplique.',
       },
       { role: 'user', content: `Contexto:\n${JSON.stringify(context).slice(0, 6000)}\n\nPregunta del estudiante:\n${question}` },
-    ], { maxTokens: 700 });
+    ], { maxTokens: 2500 });
   } catch (err) {
     if (err.code === 'AI_NOT_CONFIGURED' || err.message === 'AI_NOT_CONFIGURED') {
       return sendJson(res, 503, { error: 'Chat IA no configurado en el servidor.', code: 'AI_NOT_CONFIGURED' });

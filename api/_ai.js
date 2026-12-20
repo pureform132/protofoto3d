@@ -1,20 +1,20 @@
 // Utilidades compartidas para las funciones de servidor (la clave vive SOLO aquí, en el servidor).
 export function aiConfig() {
   const apiKey = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || '';
-  const rawBase = (process.env.AI_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const rawBase = (process.env.AI_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.subq.ai/v1').replace(/\/+$/, '');
   const base = rawBase.endsWith('/chat/completions') ? rawBase : `${rawBase}/chat/completions`;
-  const model = process.env.AI_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const model = process.env.AI_MODEL || process.env.OPENAI_MODEL || 'subq-savant-latest';
   return { apiKey, endpoint: base, model };
 }
 
 export async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string' && req.body) {
-    try { return JSON.parse(req.body); } catch { return {}; }
+    try { return JSON.parse(req.body.replace(/^\uFEFF/, '')); } catch { return {}; }
   }
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  const text = Buffer.concat(chunks).toString('utf8');
+  const text = Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '');
   if (!text) return {};
   return JSON.parse(text);
 }
@@ -36,7 +36,13 @@ export async function callChat(messages, { timeoutMs = 50000, maxTokens = 1600 }
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({ model, messages, temperature: 0.15, max_tokens: maxTokens }),
+      body: JSON.stringify({
+        model,
+        messages,
+        // SubQ Savant solo acepta temperature=1 (o omitirla); otros proveedores van mejor con 0.15.
+        temperature: /savant|subq\.ai/i.test(`${model} ${endpoint}`) ? 1 : 0.15,
+        max_tokens: maxTokens,
+      }),
     });
     const text = await res.text();
     if (!res.ok) {
