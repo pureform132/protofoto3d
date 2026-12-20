@@ -15,16 +15,22 @@ function verdict(name: string, ok: boolean, detail: string, warnOnly = false) {
 }
 
 async function analyze(file: string, instruction = '') {
-  const b64 = readFileSync(resolve(FIX, file)).toString('base64');
-  const res = await fetch(`${BASE}/api/analyze`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ imageDataUrl: `data:image/png;base64,${b64}`, instruction }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${data?.error ?? 'error desconocido'}`);
-  return normalizeCircuit(data.circuit ?? data);
+  try {
+    const b64 = readFileSync(resolve(FIX, file)).toString('base64');
+    const res = await fetch(`${BASE}/api/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageDataUrl: `data:image/png;base64,${b64}`, instruction }),
+      signal: AbortSignal.timeout(150_000),
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${data?.error ?? 'error desconocido'}`);
+    return normalizeCircuit(data.circuit ?? data);
+  } catch (e: any) {
+    console.log(`FAIL  ${file} — ${String(e?.message ?? e).slice(0, 160)}`);
+    fails++;
+    return normalizeCircuit({ components: [], connections: [] });
+  }
 }
 
 const near = (a: number | undefined, b: number, tol: number) => a !== undefined && Math.abs(a - b) <= tol;

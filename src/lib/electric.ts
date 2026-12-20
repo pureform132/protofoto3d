@@ -215,6 +215,24 @@ export function normalizeCircuit(raw: any): CircuitSpec {
       vf: c?.vf !== undefined ? parseVolts(c.vf) : (type === 'led' ? defaultVf(value + ' ' + (c?.name ?? '')) : type === 'diode' ? 0.7 : undefined),
       confidence,
     };
+    // Reclasificación defensiva: la IA a veces manda fuentes/resistencias como "generic"
+    if (comp.type === 'generic') {
+      const txt = `${comp.name} ${comp.value}`.toLowerCase();
+      if (/resistencia|resistor/.test(txt) || (comp.ohms !== undefined && /ohm|Ω/.test(txt))) {
+        comp.type = 'resistor';
+      } else if (/9v|bater/.test(txt)) {
+        comp.type = 'battery-9v';
+        comp.volts = comp.volts ?? parseVolts(comp.value) ?? 9;
+      } else if (/aa|pila|1\.5/.test(txt)) {
+        comp.type = 'battery-aa';
+        comp.volts = comp.volts ?? 1.5;
+      } else if (/5v|usb|arduino/.test(txt)) {
+        comp.type = 'arduino-uno';
+        comp.volts = comp.volts ?? 5;
+      } else if (comp.volts !== undefined && /volt|fuente|usb/.test(txt)) {
+        comp.type = 'battery-9v';
+      }
+    }
     return comp;
   });
 
@@ -241,7 +259,13 @@ export function normalizeCircuit(raw: any): CircuitSpec {
     const comp = byId.get(compId) ?? components.find((c) => c.id.toLowerCase() === compId.toLowerCase());
     if (!comp) return s;
     const terms = terminalsFor(comp.type);
-    const t = terms.find((x) => x.toLowerCase() === terminal.toLowerCase()) ?? terminal;
+    const tl = terminal.toLowerCase();
+    let t = terms.find((x) => x.toLowerCase() === tl) ?? terminal;
+    if (!terms.some((x) => x.toLowerCase() === tl)) {
+      // Terminales genéricos (pos/neg) sobre tipos ya tipados: mapear al primer/segundo terminal real
+      if (['pos', '+', 'positivo', 'plus', 'vcc', '5v'].includes(tl)) t = terms[0];
+      else if (['neg', '-', 'negativo', 'minus', 'gnd', 'tierra'].includes(tl)) t = terms[1] ?? terms[0];
+    }
     return `${comp.id}.${t}`;
   };
 

@@ -19,7 +19,7 @@ export async function readJsonBody(req) {
   return JSON.parse(text);
 }
 
-export async function callChat(messages, { timeoutMs = 50000, maxTokens = 1600 } = {}) {
+export async function callChat(messages, { timeoutMs = 58000, maxTokens = 1600 } = {}) {
   const { apiKey, endpoint, model } = aiConfig();
   if (!apiKey) {
     const err = new Error('AI_NOT_CONFIGURED');

@@ -34,7 +34,8 @@ Reglas estrictas:
 - "confidence" por componente: "alta" si se lee nítido, "media" si hay tachaduras, borrones, foto inclinada o el valor está corregido a mano, "baja" si es una suposición tuya. Sé honesto: ante la duda, "baja".
 - TACHADURAS: si un valor está tachado y hay otro escrito encima o al lado, usa el valor CORREGIDO (el que queda vigente) y marca confidence "media". Nunca uses el valor tachado.
 - Cruces de cables: un punto/nudo en el cruce significa conexión; sin punto NO hay conexión aunque se crucen. Si no distingues el punto, marca los componentes implicados con confidence "baja" y anótalo en "unknowns".
-- Máximo 12 componentes. Ids cortos y únicos (R1, D1, U1, SW1, BAT1...).`;
+- Máximo 12 componentes. Ids cortos y únicos (R1, D1, U1, SW1, BAT1...).
+- Una batería/fuente SIEMPRE es "battery-9v" (o "battery-aa" si dice AA/1.5V), nunca "generic". "generic" es solo para módulos que no reconoces. El símbolo de batería (plato largo + plato corto) es una fuente aunque no tenga caja dibujada.`;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'Usa POST' });

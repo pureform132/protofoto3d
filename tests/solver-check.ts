@@ -177,5 +177,28 @@ const R = (id: string, ohms: number, extra: Partial<CircuitSpec['components'][nu
   else check('parseOhms "4k7"', true, 'got=4700');
 }
 
+// 12 · Fuente que la IA mandó como "generic" → reclasificar y resolver (regresión T1)
+{
+  const spec = normalizeCircuit({
+    title: 'g',
+    components: [
+      { id: 'BAT1', type: 'generic', name: 'Batería 9V', value: '9V' },
+      { id: 'R1', type: 'resistor', name: 'R', value: '1kΩ' },
+      { id: 'D1', type: 'led', name: 'LED', value: 'rojo' },
+    ],
+    connections: [
+      { id: 'W1', from: 'BAT1.pos', to: 'R1.A' },
+      { id: 'W2', from: 'R1.B', to: 'D1.+' },
+      { id: 'W3', from: 'D1.-', to: 'BAT1.neg' },
+    ],
+  });
+  const s = solveCircuit(spec);
+  check(
+    'generic→fuente reclasificada',
+    spec.components[0].type === 'battery-9v' && s.ok && near(s.results.D1?.current, 0.007, 0.001),
+    `tipo=${spec.components[0].type} I=${((s.results.D1?.current ?? 0) * 1000).toFixed(2)}mA`,
+  );
+}
+
 console.log(`\nTOTAL: fails=${fails} warns=${warns}`);
 process.exit(fails > 0 ? 1 : 0);

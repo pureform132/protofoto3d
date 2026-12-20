@@ -53,6 +53,16 @@ function branchFor(c: CircuitComponent): Branch | null {
       return { compId: c.id, kind: 'R', a: ep('+'), b: ep('-'), ohms: c.ohms ?? 50 };
     case 'relay':
       return { compId: c.id, kind: 'R', a: ep('VCC'), b: ep('GND'), ohms: c.ohms ?? 400 };
+    case 'generic': {
+      // Fuente mal clasificada como genérica: si trae voltios, trátala como fuente entre sus 2 primeros terminales
+      const txt = `${c.name} ${c.value}`.toLowerCase();
+      const v = c.volts ?? parseVolts(c.value);
+      const terms = terminalsFor(c.type);
+      if (v !== undefined && terms.length >= 2 && /volt|bater|usb|fuente|pila|\dv/.test(txt)) {
+        return { compId: c.id, kind: 'V', a: ep(terms[0]), b: ep(terms[1]), volts: v, delivered: true };
+      }
+      return null;
+    }
     default:
       return null; // capacitores (DC abierto), chips, sensores, displays: no calculables por Ohm simple
   }
