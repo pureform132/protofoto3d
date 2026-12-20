@@ -143,32 +143,49 @@ export function solveCircuit(spec: CircuitSpec): SolveResult {
   const nodeIndex = new Map<string, number>();
   for (const r of roots) if (r !== groundRoot) nodeIndex.set(r, nodeIndex.size);
   const nN = nodeIndex.size;
-  const vBranches = branches.filter((b): b is Extract<Branch, { kind: 'V' }> => b.kind === 'V');
-  const n = nN + vBranches.length;
-  const A: number[][] = Array.from({ length: n }, () => new Array(n).fill(0));
-  const rhs = new Array(n).fill(0);
   const idx = (root: string) => (root === groundRoot ? -1 : nodeIndex.get(root) ?? -1);
 
-  // Conductancia diminuta a tierra para nodos flotantes (capacitores etc.)
-  for (let i = 0; i < nN; i++) A[i][i] += 1e-9;
+  // MNA con reintento: un LED/diodo polarizado al revés bloquea (abierto) y se re-resuelve sin él
+  const excluded = new Set<string>();
+  let vBranches: Extract<Branch, { kind: 'V' }>[] = [];
+  let x: number[] | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const active = branches.filter((b) => !excluded.has(b.compId));
+    vBranches = active.filter((b): b is Extract<Branch, { kind: 'V' }> => b.kind === 'V');
+    const n = nN + vBranches.length;
+    const A: number[][] = Array.from({ length: n }, () => new Array(n).fill(0));
+    const rhs = new Array(n).fill(0);
 
-  for (const b of branches) {
-    if (b.kind !== 'R') continue;
-    const ia = idx(rootOf(b.a)), ib = idx(rootOf(b.b));
-    const g = 1 / Math.max(b.ohms, 1e-6);
-    if (ia >= 0) A[ia][ia] += g;
-    if (ib >= 0) A[ib][ib] += g;
-    if (ia >= 0 && ib >= 0) { A[ia][ib] -= g; A[ib][ia] -= g; }
+    // Conductancia diminuta a tierra para nodos flotantes (capacitores etc.)
+    for (let i = 0; i < nN; i++) A[i][i] += 1e-9;
+
+    for (const b of active) {
+      if (b.kind !== 'R') continue;
+      const ia = idx(rootOf(b.a)), ib = idx(rootOf(b.b));
+      const g = 1 / Math.max(b.ohms, 1e-6);
+      if (ia >= 0) A[ia][ia] += g;
+      if (ib >= 0) A[ib][ib] += g;
+      if (ia >= 0 && ib >= 0) { A[ia][ib] -= g; A[ib][ia] -= g; }
+    }
+    vBranches.forEach((b, k) => {
+      const row = nN + k;
+      const ia = idx(rootOf(b.a)), ib = idx(rootOf(b.b));
+      if (ia >= 0) { A[ia][row] += 1; A[row][ia] += 1; }
+      if (ib >= 0) { A[ib][row] -= 1; A[row][ib] -= 1; }
+      rhs[row] = b.volts;
+    });
+
+    x = solveLinear(A, rhs);
+    if (!x) break;
+    const xc = x;
+    const reversed = vBranches.filter((b, k) => !b.delivered && xc[nN + k] < -1e-7);
+    if (!reversed.length) break;
+    for (const b of reversed) {
+      excluded.add(b.compId);
+      warnings.push(`${b.compId} está al revés: bloquea la corriente y no encenderá así. Gira sus terminales (+/−) si es un LED o diodo.`);
+    }
+    x = null;
   }
-  vBranches.forEach((b, k) => {
-    const row = nN + k;
-    const ia = idx(rootOf(b.a)), ib = idx(rootOf(b.b));
-    if (ia >= 0) { A[ia][row] += 1; A[row][ia] += 1; }
-    if (ib >= 0) { A[ib][row] -= 1; A[row][ib] -= 1; }
-    rhs[row] = b.volts;
-  });
-
-  const x = solveLinear(A, rhs);
   if (!x) {
     warnings.push('Circuito no resoluble: puede haber un corto entre fuentes, un LED sin resistencia en paralelo a una fuente, o conexiones contradictorias. Revisa los cables resaltados en la lista.');
     for (const c of spec.components) results[c.id] = { id: c.id, voltage: 0, current: 0, power: 0, calculable: false, note: 'No resoluble' };
@@ -230,7 +247,8 @@ export function solveCircuit(spec: CircuitSpec): SolveResult {
           res.note = `Corriente de ${(iBranch * 1e3).toFixed(0)} mA alta para un LED común (máx. ~20–30 mA)`;
           warnings.push(`El LED ${c.id} recibe ${(iBranch * 1e3).toFixed(0)} mA. Ponle una resistencia en serie para protegerlo.`);
         }
-        if (c.type === 'led' && iBranch < -1e-6) res.note = 'El LED está al revés: no permite el paso de corriente en este sentido';
+        if (excluded.has(c.id)) res.note = 'Al revés: bloquea la corriente (no encenderá)';
+        else if (c.type === 'led' && iBranch < -1e-6) res.note = 'El LED está al revés: no permite el paso de corriente en este sentido';
         results[c.id] = res;
       }
     }

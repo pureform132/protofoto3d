@@ -82,7 +82,7 @@ const R = (id: string, ohms: number, extra: Partial<CircuitSpec['components'][nu
     ],
   };
   const s = solveCircuit(spec);
-  check('LED al revés → I<0', (s.results.D1?.current ?? 0) < -0.001, `I=${((s.results.D1?.current ?? 0) * 1000).toFixed(2)}mA note=${s.results.D1?.note ?? '-'}`);
+  check('LED al revés → bloquea (I≈0)', Math.abs(s.results.D1?.current ?? 9) < 0.001, `I=${((s.results.D1?.current ?? 0) * 1000).toFixed(2)}mA note=${s.results.D1?.note ?? '-'}`);
 }
 // 6 · Capacitor en serie (DC abierto) → LED sin corriente
 {
