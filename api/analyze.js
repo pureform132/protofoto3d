@@ -15,7 +15,7 @@ Responde SOLO con un objeto JSON válido, sin markdown y sin explicaciones, con 
 {
   "title": "título corto de la práctica",
   "components": [
-    {"id":"R1","type":"resistor","name":"Resistencia R1","value":"220 Ω","ohms":220}
+    {"id":"R1","type":"resistor","name":"Resistencia R1","value":"220 Ω","ohms":220,"confidence":"alta"}
   ],
   "connections": [
     {"id":"W1","from":"R1.A","to":"D1.+","color":"rojo"}
@@ -31,6 +31,9 @@ Reglas estrictas:
 - "from"/"to" usan formato "ID.TERMINAL" (ej. "U1.5V", "R1.A", "D1.-"). En cruces de cables, un punto significa conexión; sin punto NO hay conexión.
 - Respeta polaridades visibles (LED, diodos, electrolíticos, fuentes).
 - Si hay código Arduino en la imagen, úsalo solo para deducir pines conectados, no lo copies entero.
+- "confidence" por componente: "alta" si se lee nítido, "media" si hay tachaduras, borrones, foto inclinada o el valor está corregido a mano, "baja" si es una suposición tuya. Sé honesto: ante la duda, "baja".
+- TACHADURAS: si un valor está tachado y hay otro escrito encima o al lado, usa el valor CORREGIDO (el que queda vigente) y marca confidence "media". Nunca uses el valor tachado.
+- Cruces de cables: un punto/nudo en el cruce significa conexión; sin punto NO hay conexión aunque se crucen. Si no distingues el punto, marca los componentes implicados con confidence "baja" y anótalo en "unknowns".
 - Máximo 12 componentes. Ids cortos y únicos (R1, D1, U1, SW1, BAT1...).`;
 
 export default async function handler(req, res) {

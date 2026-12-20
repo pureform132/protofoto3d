@@ -1,0 +1,26 @@
+{
+  "name": "ProtoFoto 3D",
+  "mode": "operate",
+  "colors": {
+    "paper": "#f7f6f1",
+    "surface": "#ffffff",
+    "ink": "#17263f",
+    "ink2": "#31445f",
+    "muted": "#55677f",
+    "line": "#c9d3e0",
+    "accent": "#c8520c",
+    "accentBright": "#f97316",
+    "teal": "#0f766e",
+    "amber": "#d97706",
+    "red": "#b91c1c",
+    "ok": "#15803d",
+    "resistorBands": ["#b91c1c", "#ea580c", "#facc15", "#92400e"]
+  },
+  "fonts": {
+    "display": "Barlow Condensed",
+    "body": "Barlow"
+  },
+  "radius": { "card": 16, "control": 12, "pill": 999 },
+  "breakpoints": { "mobile": 640, "tablet": 1024 },
+  "grid": { "paperDotsPx": 22, "holePitchUnits": 1 }
+}

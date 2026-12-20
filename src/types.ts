@@ -12,6 +12,7 @@ export interface CircuitComponent {
   ohms?: number;
   volts?: number;
   vf?: number;
+  confidence?: 'alta' | 'media' | 'baja';
 }
 
 export interface CircuitConnection {

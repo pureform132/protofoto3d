@@ -5,7 +5,7 @@ export const COMPONENT_TYPES_B = ['battery-9v', 'battery-aa', 'pushbutton', 'pot
 type Builder = (id: string, label: string) => THREE.Group;
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers — rejilla spacing=1, superficie y=0, patas hasta y=-0.8
 // ---------------------------------------------------------------------------
 
 function std(color: number, roughness = 0.55, metalness = 0.05): THREE.MeshStandardMaterial {
@@ -15,23 +15,15 @@ function std(color: number, roughness = 0.55, metalness = 0.05): THREE.MeshStand
 const MAT = {
   black: () => std(0x151515, 0.6, 0.05),
   darkGrey: () => std(0x2b2b2e, 0.55, 0.2),
-  silver: () => std(0xc8ccd2, 0.3, 0.85),
+  silver: () => std(0xd6dae2, 0.28, 0.9),
   steel: () => std(0x9aa0a6, 0.35, 0.8),
   gold: () => std(0xc9a227, 0.38, 0.65),
   copper: () => std(0xb87333, 0.4, 0.7),
-  red: () => std(0xc81e1e, 0.45, 0.05),
+  red: () => std(0xd92b20, 0.42, 0.05),
   white: () => std(0xf2f2f2, 0.5, 0.0),
 };
 
-function box(
-  w: number,
-  h: number,
-  d: number,
-  mat: THREE.Material,
-  x = 0,
-  y = 0,
-  z = 0,
-): THREE.Mesh {
+function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
   m.castShadow = true;
@@ -39,16 +31,7 @@ function box(
   return m;
 }
 
-function cyl(
-  rTop: number,
-  rBottom: number,
-  h: number,
-  mat: THREE.Material,
-  x = 0,
-  y = 0,
-  z = 0,
-  segments = 24,
-): THREE.Mesh {
+function cyl(rTop: number, rBottom: number, h: number, mat: THREE.Material, x = 0, y = 0, z = 0, segments = 24): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, h, segments), mat);
   m.position.set(x, y, z);
   m.castShadow = true;
@@ -56,33 +39,45 @@ function cyl(
   return m;
 }
 
-/** Pata metalica fina que baja hasta y = -0.6 (debajo de la superficie). */
-function leg(x: number, z: number): THREE.Mesh {
-  return box(0.09, 0.6, 0.09, MAT.silver(), x, -0.3, z);
+/** Pata vertical gruesa y brillante: baja hasta y=-0.85. */
+function leg(x: number, z: number, topY = 0.45): THREE.Mesh {
+  const h = topY + 0.85;
+  return box(0.17, h, 0.17, MAT.silver(), x, topY - h / 2, z);
 }
 
-/** Sprite de texto flotante (pill oscura con texto blanco) sobre el componente. */
+/** Conector horizontal (doblez) entre el cuerpo y la cabeza de una pata. */
+function link(x1: number, z1: number, x2: number, z2: number, y: number): THREE.Mesh {
+  const dx = x2 - x1, dz = z2 - z1;
+  const len = Math.hypot(dx, dz);
+  const m = box(len + 0.17, 0.15, 0.17, MAT.silver(), (x1 + x2) / 2, y, (z1 + z2) / 2);
+  m.rotation.y = -Math.atan2(dz, dx);
+  return m;
+}
+
+/** Etiqueta flotante: pastilla blanca con borde de tinta, legible a distancia. */
 function makeLabelSprite(text: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 80;
+  canvas.width = 340;
+  canvas.height = 104;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = 'rgba(12,12,14,0.72)';
-    ctx.fillRect(6, 10, canvas.width - 12, canvas.height - 20);
+    ctx.beginPath();
+    ctx.roundRect(6, 10, canvas.width - 12, canvas.height - 20, 26);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 40px system-ui, -apple-system, Arial, sans-serif';
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#17263f';
+    ctx.stroke();
+    ctx.fillStyle = '#17263f';
+    ctx.font = '800 46px system-ui, -apple-system, Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
-  );
-  sprite.scale.set(1.7, 0.53, 1);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sprite.scale.set(2.5, 0.77, 1);
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -99,15 +94,10 @@ function finish(group: THREE.Group, id: string, type: string, label: string): TH
   return group;
 }
 
-/** Plano con texto/imagen de canvas (etiquetas frontales de las pilas). */
-function textPlane(
-  w: number,
-  h: number,
-  draw: (ctx: CanvasRenderingContext2D, cw: number, ch: number) => void,
-): THREE.Mesh {
+function textPlane(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, cw: number, ch: number) => void): THREE.Mesh {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 192;
+  canvas.width = 192;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) draw(ctx, canvas.width, canvas.height);
   const tex = new THREE.CanvasTexture(canvas);
@@ -122,172 +112,146 @@ function textPlane(
 }
 
 // ---------------------------------------------------------------------------
-// Bateria 9V: caja rectangular negra con banda dorada y terminales arriba
+// Batería 9V — cuerpo 2.4×4×1.4, terminales en x=±0.6 arriba (y≈4.1)
 // ---------------------------------------------------------------------------
 
 function buildBattery9v(id: string, label: string): THREE.Group {
   const g = new THREE.Group();
-  const W = 1.1; // x
-  const H = 1.9; // y
-  const D = 0.65; // z
+  const W = 2.4, H = 4.0, D = 1.4;
 
-  // Cuerpo negro
   g.add(box(W, H, D, MAT.black(), 0, H / 2, 0));
-  // Banda dorada alrededor de la parte superior
-  g.add(box(W + 0.02, 0.62, D + 0.02, MAT.gold(), 0, H - 0.45, 0));
-  // Tapa superior oscura
-  g.add(box(W, 0.12, D, MAT.darkGrey(), 0, H + 0.05, 0));
+  g.add(box(W + 0.04, 1.15, D + 0.04, MAT.gold(), 0, H - 0.75, 0));
+  g.add(box(W, 0.22, D, MAT.darkGrey(), 0, H + 0.1, 0));
 
-  // Etiqueta frontal dorada con "9V"
-  const front = textPlane(0.9, 1.35, (ctx, cw, ch) => {
+  const front = textPlane(1.9, 2.6, (ctx, cw, ch) => {
     ctx.clearRect(0, 0, cw, ch);
     ctx.fillStyle = '#111111';
-    ctx.font = 'bold 52px system-ui, Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('9V', cw / 2, 78);
-    ctx.font = 'bold 30px system-ui, Arial, sans-serif';
-    ctx.fillText('+        -', cw / 2, 132);
-    ctx.font = '20px system-ui, Arial, sans-serif';
-    ctx.fillText('ALKALINE', cw / 2, 168);
+    ctx.font = '800 84px system-ui, Arial, sans-serif';
+    ctx.fillText('9V', cw / 2, 105);
+    ctx.font = '800 54px system-ui, Arial, sans-serif';
+    ctx.fillText('−      +', cw / 2, 185);
+    ctx.font = '700 30px system-ui, Arial, sans-serif';
+    ctx.fillText('ALKALINE', cw / 2, 232);
   });
-  front.position.set(0, 0.98, D / 2 + 0.016);
+  front.position.set(0, 2.0, D / 2 + 0.03);
   g.add(front);
 
-  // Terminales: - grande (hexagonal) a la izquierda, + pequeno a la derecha
-  const neg = cyl(0.17, 0.17, 0.18, MAT.silver(), -0.28, H + 0.2, 0, 6);
-  const pos = cyl(0.09, 0.09, 0.24, MAT.silver(), 0.28, H + 0.23, 0, 18);
-  g.add(neg, pos);
-  // Bases de los terminales
-  g.add(cyl(0.2, 0.2, 0.06, MAT.darkGrey(), -0.28, H + 0.12, 0, 18));
-  g.add(cyl(0.12, 0.12, 0.06, MAT.darkGrey(), 0.28, H + 0.12, 0, 18));
+  // Negativo grande (hexagonal) a la izquierda, positivo pequeño a la derecha
+  g.add(cyl(0.36, 0.36, 0.3, MAT.silver(), -0.6, H + 0.34, 0, 6));
+  g.add(cyl(0.42, 0.46, 0.14, MAT.darkGrey(), -0.6, H + 0.22, 0, 20));
+  g.add(cyl(0.19, 0.21, 0.44, MAT.silver(), 0.6, H + 0.4, 0, 20));
+  g.add(cyl(0.27, 0.3, 0.14, MAT.darkGrey(), 0.6, H + 0.22, 0, 20));
 
-  addLabel(g, label, H + 0.85);
+  addLabel(g, label, H + 1.8);
   return finish(g, id, 'battery-9v', label);
 }
 
 // ---------------------------------------------------------------------------
-// Pila AA: cilindro bicolor en vertical con punta positiva arriba
+// Pila AA — cilindro R=0.55, alto ≈3.3; positivo arriba (+), negativo abajo
 // ---------------------------------------------------------------------------
 
 function buildBatteryAA(id: string, label: string): THREE.Group {
   const g = new THREE.Group();
-  const R = 0.32;
-  const H = 1.9;
+  const R = 0.55;
 
-  // Cuerpo inferior negro y superior cobre (estilo clasico)
-  g.add(cyl(R, R, 1.35, MAT.black(), 0, 0.68, 0, 28));
-  g.add(cyl(R, R, 0.55, MAT.copper(), 0, 1.63, 0, 28));
-  // Disco inferior
-  g.add(cyl(R * 0.96, R * 0.96, 0.07, MAT.darkGrey(), 0, 0.035, 0, 28));
-  // Tapa y punta positiva
-  g.add(cyl(0.2, 0.26, 0.1, MAT.steel(), 0, H + 0.03, 0, 24));
-  g.add(cyl(0.09, 0.11, 0.2, MAT.silver(), 0, H + 0.16, 0, 18));
+  g.add(cyl(R, R, 2.2, MAT.black(), 0, 1.12, 0, 28));
+  g.add(cyl(R, R, 1.05, MAT.copper(), 0, 2.75, 0, 28));
+  g.add(cyl(R * 0.98, 0.3, 0.16, MAT.darkGrey(), 0, 0.08, 0, 28));
+  g.add(cyl(0.34, 0.42, 0.2, MAT.steel(), 0, 3.36, 0, 24));
+  g.add(cyl(0.16, 0.19, 0.32, MAT.silver(), 0, 3.6, 0, 18));
 
-  // Etiqueta frontal "AA" sobre el cuerpo negro
-  const front = textPlane(0.42, 0.62, (ctx, cw, ch) => {
+  const front = textPlane(0.85, 1.3, (ctx, cw, ch) => {
     ctx.clearRect(0, 0, cw, ch);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 62px system-ui, Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('AA', cw / 2, 88);
-    ctx.font = 'bold 30px system-ui, Arial, sans-serif';
-    ctx.fillText('+', cw / 2, 140);
+    ctx.font = '800 92px system-ui, Arial, sans-serif';
+    ctx.fillText('AA', cw / 2, 118);
+    ctx.font = '800 64px system-ui, Arial, sans-serif';
+    ctx.fillText('+', cw / 2, 205);
   });
-  front.position.set(0, 0.72, R + 0.006);
+  front.position.set(0, 1.35, R + 0.01);
   g.add(front);
 
-  addLabel(g, label, H + 0.72);
+  addLabel(g, label, 4.6);
   return finish(g, id, 'battery-aa', label);
 }
 
 // ---------------------------------------------------------------------------
-// Pulsador: caja cuadrada negra con embolo rojo redondo y 4 patas
+// Pulsador — cuerpo 2.6×2.6, patas en (±1.05, ±1.05) (par frontal = A/B)
 // ---------------------------------------------------------------------------
 
 function buildPushbutton(id: string, label: string): THREE.Group {
   const g = new THREE.Group();
 
-  // Cuerpo cuadrado negro
-  g.add(box(0.95, 0.45, 0.95, MAT.black(), 0, 0.25, 0));
-  // Reborde superior
-  g.add(box(0.8, 0.1, 0.8, MAT.darkGrey(), 0, 0.52, 0));
-  // Embolo rojo redondo
-  g.add(cyl(0.27, 0.29, 0.3, MAT.red(), 0, 0.7, 0, 28));
-  g.add(cyl(0.27, 0.27, 0.04, MAT.red(), 0, 0.87, 0, 28));
+  g.add(box(2.6, 1.0, 2.6, MAT.black(), 0, 0.55, 0));
+  g.add(box(2.2, 0.28, 2.2, MAT.darkGrey(), 0, 1.12, 0));
+  g.add(cyl(0.68, 0.74, 0.55, MAT.red(), 0, 1.5, 0, 28));
+  g.add(cyl(0.68, 0.68, 0.1, MAT.red(), 0, 1.8, 0, 28));
 
-  // 4 patas hacia abajo
-  g.add(leg(-0.3, -0.3), leg(0.3, -0.3), leg(-0.3, 0.3), leg(0.3, 0.3));
+  for (const [x, z] of [[-1.05, -1.05], [1.05, -1.05], [-1.05, 1.05], [1.05, 1.05]] as const) {
+    g.add(leg(x, z, 0.5));
+    g.add(link(x * 0.55, z * 0.55, x, z, 0.28));
+  }
 
-  addLabel(g, label, 1.55);
+  addLabel(g, label, 3.1);
   return finish(g, id, 'pushbutton', label);
 }
 
 // ---------------------------------------------------------------------------
-// Potenciometro: cuerpo redondo metalico, perilla estriada y 3 patas
+// Potenciómetro — patas al frente en x=-1.05/0/+1.05, z=1.35
 // ---------------------------------------------------------------------------
 
 function buildPotentiometer(id: string, label: string): THREE.Group {
   const g = new THREE.Group();
 
-  // Cuerpo redondo metalico
-  g.add(cyl(0.65, 0.68, 0.36, MAT.steel(), 0, 0.18, 0, 32));
-  g.add(cyl(0.5, 0.55, 0.14, MAT.darkGrey(), 0, 0.42, 0, 32));
-  // Eje
-  g.add(cyl(0.11, 0.11, 0.22, MAT.silver(), 0, 0.58, 0, 18));
+  g.add(cyl(1.5, 1.56, 0.85, MAT.steel(), 0, 0.48, 0, 36));
+  g.add(cyl(1.28, 1.38, 0.3, MAT.darkGrey(), 0, 1.02, 0, 36));
+  g.add(cyl(0.26, 0.26, 0.5, MAT.silver(), 0, 1.3, 0, 18));
 
-  // Perilla estriada (cilindro de pocas caras con facetas + estrías)
-  const knobMat = new THREE.MeshStandardMaterial({
-    color: 0x1c1c1e,
-    roughness: 0.5,
-    metalness: 0.15,
-    flatShading: true,
-  });
-  const knob = cyl(0.44, 0.47, 0.46, knobMat, 0, 0.9, 0, 24);
-  g.add(knob);
-  // Estrías alrededor de la perilla
+  const knobMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.5, metalness: 0.15, flatShading: true });
+  g.add(cyl(1.02, 1.08, 1.05, knobMat, 0, 2.05, 0, 24));
   const ridgeMat = MAT.darkGrey();
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const ridge = box(0.055, 0.42, 0.055, ridgeMat, Math.cos(a) * 0.46, 0.9, Math.sin(a) * 0.46);
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const ridge = box(0.13, 0.95, 0.13, ridgeMat, Math.cos(a) * 1.06, 2.05, Math.sin(a) * 1.06);
     ridge.rotation.y = -a;
     g.add(ridge);
   }
-  // Marca indicadora blanca en la parte superior de la perilla
-  g.add(box(0.06, 0.03, 0.3, MAT.white(), 0, 1.14, 0.2));
+  g.add(box(0.16, 0.08, 0.72, MAT.white(), 0, 2.6, 0.45));
 
-  // 3 patas en linea
-  g.add(leg(-0.35, 0), leg(0, 0), leg(0.35, 0));
+  for (const x of [-1.05, 0, 1.05]) {
+    g.add(leg(x, 1.35, 0.55));
+    g.add(link(x * 0.7, 0.7, x, 1.35, 0.32));
+  }
 
-  addLabel(g, label, 1.95);
+  addLabel(g, label, 4.1);
   return finish(g, id, 'potentiometer', label);
 }
 
 // ---------------------------------------------------------------------------
-// Interruptor deslizante: caja negra pequeña con palanca y 3 patas
+// Interruptor deslizante — cuerpo 3.2×1.4, patas exteriores en x=±1.05, z=0.5
 // ---------------------------------------------------------------------------
 
 function buildSlideSwitch(id: string, label: string): THREE.Group {
   const g = new THREE.Group();
 
-  // Caja negra pequena
-  g.add(box(1.3, 0.4, 0.6, MAT.black(), 0, 0.2, 0));
-  // Placa superior
-  g.add(box(1.14, 0.08, 0.46, MAT.darkGrey(), 0, 0.43, 0));
-  // Ranura de la palanca
-  g.add(box(0.85, 0.03, 0.24, std(0x050505, 0.8, 0.0), 0, 0.48, 0));
+  g.add(box(3.2, 0.85, 1.4, MAT.black(), 0, 0.48, 0));
+  g.add(box(2.9, 0.18, 1.15, MAT.darkGrey(), 0, 0.98, 0));
+  g.add(box(1.9, 0.08, 0.55, std(0x050505, 0.8, 0.0), 0, 1.09, 0));
 
-  // Palanca desplazada a un lado (posicion OFF)
   const leverMat = std(0x3a3a3e, 0.45, 0.2);
-  g.add(box(0.2, 0.36, 0.3, leverMat, -0.32, 0.66, 0));
-  g.add(box(0.26, 0.08, 0.34, leverMat, -0.32, 0.86, 0));
-  // Estrias de agarre en la palanca
-  g.add(box(0.27, 0.03, 0.05, MAT.black(), -0.32, 0.78, -0.09));
-  g.add(box(0.27, 0.03, 0.05, MAT.black(), -0.32, 0.78, 0.09));
+  g.add(box(0.55, 0.75, 0.7, leverMat, -0.85, 1.45, 0));
+  g.add(box(0.72, 0.18, 0.82, leverMat, -0.85, 1.88, 0));
+  g.add(box(0.74, 0.06, 0.12, MAT.black(), -0.85, 1.72, -0.2));
+  g.add(box(0.74, 0.06, 0.12, MAT.black(), -0.85, 1.72, 0.2));
 
-  // 3 patas en linea a lo largo de x
-  g.add(leg(-0.42, 0), leg(0, 0), leg(0.42, 0));
+  for (const x of [-1.05, 0, 1.05]) {
+    g.add(leg(x, 0.5, 0.5));
+    g.add(link(x, 0.1, x, 0.5, 0.3));
+  }
 
-  addLabel(g, label, 1.65);
+  addLabel(g, label, 3.4);
   return finish(g, id, 'slide-switch', label);
 }
 

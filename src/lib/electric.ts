@@ -87,6 +87,13 @@ export function endpointLabel(spec: CircuitSpec, ep: string): string {
 export function parseOhms(input: number | string | undefined): number | undefined {
   if (typeof input === 'number' && isFinite(input) && input > 0) return input;
   if (typeof input !== 'string') return undefined;
+  const compact = input.replace(/\s+/g, '');
+  // Notación europea: 4k7 = 4.7 kΩ, 2M2 = 2.2 MΩ, 4R7 = 4.7 Ω
+  const euro = compact.match(/^(\d+)([kKmMrR])(\d+)$/);
+  if (euro) {
+    const mult = { k: 1e3, K: 1e3, m: 1e6, M: 1e6, r: 1, R: 1 }[euro[2]] ?? 1;
+    return parseFloat(`${euro[1]}.${euro[3]}`) * mult;
+  }
   const m = input.replace(',', '.').match(/([\d]*\.?[\d]+)\s*([kKmM]?)/);
   if (!m) return undefined;
   const n = parseFloat(m[1]);
@@ -194,12 +201,19 @@ export function normalizeCircuit(raw: any): CircuitSpec {
     const value = String(c?.value ?? c?.label ?? '').trim();
     const ohms = c?.ohms !== undefined ? parseOhms(c.ohms) : parseOhms(value);
     const volts = c?.volts !== undefined ? parseVolts(c.volts) : parseVolts(value);
+    const confRaw = String(c?.confidence ?? '').toLowerCase();
+    const confidence: CircuitComponent['confidence'] =
+      confRaw.includes('baja') || confRaw.includes('low') ? 'baja'
+      : confRaw.includes('media') || confRaw.includes('medium') ? 'media'
+      : confRaw.includes('alta') || confRaw.includes('high') ? 'alta'
+      : undefined;
     const comp: CircuitComponent = {
       id, type,
       name: String(c?.name ?? `${COMPONENT_LABELS[type]} ${id}`).trim(),
       value: value || COMPONENT_LABELS[type],
       ohms, volts,
       vf: c?.vf !== undefined ? parseVolts(c.vf) : (type === 'led' ? defaultVf(value + ' ' + (c?.name ?? '')) : type === 'diode' ? 0.7 : undefined),
+      confidence,
     };
     return comp;
   });

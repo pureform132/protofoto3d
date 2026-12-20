@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Box, Calculator, Camera, Check, ChevronRight, Copy, Cpu, Download,
-  ImagePlus, Info, Lightbulb, MessageCircle, Plus, RefreshCw, RotateCw, Send, Sparkles,
+  ImagePlus, Info, Lightbulb, MessageCircle, Play, Plus, RefreshCw, RotateCw, Send, Sparkles, Square,
   Trash2, X, Zap,
 } from 'lucide-react';
 import type { CircuitComponent, CircuitSpec, ComponentType, SolveResult } from './types';
@@ -145,6 +145,8 @@ export default function App() {
   const [selectedConn, setSelectedConn] = useState<string | null>(null);
   const [doneSteps, setDoneSteps] = useState<Record<string, boolean>>({});
   const [autoRotate, setAutoRotate] = useState(false);
+  const [bigText, setBigText] = useState(false);
+  const [tourIndex, setTourIndex] = useState<number | null>(null);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const [addType, setAddType] = useState<ComponentType>('resistor');
   const [chat, setChat] = useState<ChatMsg[]>([
@@ -196,7 +198,7 @@ export default function App() {
           }) as unknown as SceneHandle;
           scene = created;
           sceneRef.current = created;
-          created.setScene(clone(demoCircuit), layoutCircuit(demoCircuit), new Set(['D1']), 'D1', null);
+          created.setScene(clone(demoCircuit), layoutCircuit(demoCircuit), new Set(['D1']), 'D1', null, solveCircuit(demoCircuit).results);
         } catch (e) {
           setSceneError(e instanceof Error ? e.message : 'Tu dispositivo no pudo iniciar WebGL para el 3D.');
         }
@@ -207,7 +209,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    sceneRef.current?.setScene(spec, placed, poweredIds, selectedComp, selectedConn);
+    sceneRef.current?.setScene(spec, placed, poweredIds, selectedComp, selectedConn, solve.results);
     // poweredKey representa el cambio real de encendidos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec, placed, selectedComp, selectedConn, poweredKey]);
@@ -216,6 +218,21 @@ export default function App() {
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [chat, chatBusy]);
 
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // Tour guiado: avanza solo por los pasos de armado resaltando en el 3D
+  useEffect(() => {
+    if (tourIndex === null) return;
+    const step = steps[tourIndex];
+    if (!step) { setTourIndex(null); return; }
+    if (step.componentId) { setSelectedComp(step.componentId); setSelectedConn(null); }
+    if (step.connectionId) { setSelectedConn(step.connectionId); setSelectedComp(null); }
+    if (tourIndex === 0) go('vista3d');
+    const id = window.setTimeout(() => {
+      setTourIndex((i) => (i === null || i >= steps.length - 1 ? null : i + 1));
+    }, 2400);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourIndex, steps]);
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
@@ -407,15 +424,19 @@ export default function App() {
   ];
 
   return (
-    <div className="app">
+    <div className={`app ${bigText ? 'bigText' : ''}`}>
       <header className="topbar">
         <div className="brand">
           <div className="brandIcon"><Zap size={20} /></div>
+          <span className="resistorStrip" aria-hidden="true"><i /><i /><i /><i /></span>
           <div>
             <strong>ProtoFoto 3D</strong>
             <span>Foto → protoboard → cálculo</span>
           </div>
         </div>
+        <button type="button" className={`bigBtn ${bigText ? 'active' : ''}`} onClick={() => setBigText((v) => !v)} aria-pressed={bigText} title="Letra grande">
+          A<span>+</span>
+        </button>
         <div className="topPill"><Cpu size={14} /> {spec.components.length} componentes · 20 modelos 3D</div>
       </header>
 
@@ -550,8 +571,8 @@ export default function App() {
           </div>
 
           <div className="legendRow">
-            <span><i className="dot r" /> Paso a paso abajo</span>
-            <span><i className="dot a" /> Resaltado = seleccionado</span>
+            <span><i className="dot r" /> Toca un paso y míralo aquí</span>
+            <span><i className="dot a" /> El aro ámbar marca el pin exacto</span>
             <span><Lightbulb size={13} /> El LED calculado brilla</span>
           </div>
         </section>
@@ -585,6 +606,9 @@ export default function App() {
                   <div className="compTop">
                     <span className="compId">{c.id}</span>
                     <span className="compType">{COMPONENT_LABELS[c.type]}</span>
+                    {c.confidence && c.confidence !== 'alta' && (
+                      <span className={`confBadge ${c.confidence}`}>{c.confidence === 'baja' ? 'Revisa este valor' : 'Valor dudoso'}</span>
+                    )}
                     <button type="button" className="miniBtn danger" aria-label={`Borrar ${c.id}`} onClick={(e) => { e.stopPropagation(); deleteComp(c.id); }}>
                       <Trash2 size={15} />
                     </button>
@@ -733,7 +757,12 @@ export default function App() {
                 <p>Toca un paso para verlo resaltado en el 3D. Marca al terminar.</p>
               </div>
             </div>
-            <span className="progressPill">{doneCount}/{steps.length}</span>
+            <div className="toolRow">
+              <button type="button" className={`btnGhost small ${tourIndex !== null ? 'danger' : ''}`} onClick={() => setTourIndex(tourIndex !== null ? null : 0)}>
+                {tourIndex !== null ? <><Square size={15} /> Detener</> : <><Play size={15} /> Armar conmigo</>}
+              </button>
+              <span className="progressPill">{doneCount}/{steps.length}</span>
+            </div>
           </div>
           <div className="stepsProgress"><span style={{ width: `${steps.length ? (doneCount / steps.length) * 100 : 0}%` }} /></div>
           <div className="stepList">
