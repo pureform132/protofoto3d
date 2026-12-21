@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CircuitComponent, CircuitSpec, ComponentResult } from '../types';
-import { terminalWorld, type Placement } from '../lib/layout';
+import { computeJumpers, terminalWorld, type Placement } from '../lib/layout';
 import { terminalsFor } from '../lib/electric';
 import { buildComponent } from './registry';
 
@@ -43,6 +43,8 @@ export class BreadboardScene {
   private framedKey = '';
   private frameCenter = new THREE.Vector3(0, 0.4, 0);
   private frameDist = 33;
+  // Animación de caída (tour "Armar conmigo"): la pieza baja a su agujero con rebote
+  private dropAnim: { compId: string; group: THREE.Group; start: number; dur: number } | null = null;
 
   constructor(private container: HTMLElement, private callbacks: Callbacks = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -117,6 +119,14 @@ export class BreadboardScene {
       }
       for (const f of this.flowMats) f.mat.emissiveIntensity = 0.38 + Math.sin(t * 3 + f.phase) * 0.26;
       for (const h of this.heatMats) h.mat.emissiveIntensity = h.base * (0.82 + Math.sin(t * 2 + h.phase) * 0.18);
+      if (this.dropAnim) {
+        const { group, start, dur } = this.dropAnim;
+        const k = Math.min(1, Math.max(0, (t - start) / dur));
+        const eased = k < 1 ? 1 - Math.pow(1 - k, 3) : 1;
+        const bounce = k >= 0.75 && k < 1 ? Math.sin((k - 0.75) / 0.25 * Math.PI) * 0.22 : 0;
+        group.position.y = (1 - eased) * 7 + bounce + (k >= 1 ? 0 : 0);
+        if (k >= 1) { group.position.y = 0; this.dropAnim = null; }
+      }
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
     };
@@ -144,13 +154,25 @@ export class BreadboardScene {
       minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
     }
     if (!isFinite(minX)) return;
-    this.frameCenter.set((minX + maxX) / 2, 0.4, (minZ + maxZ) / 2);
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    // Si el contenido toca un borde, centra casi en la placa para no recortar el otro lado
+    const touchesEdge = minX < -13 || maxX > 13 || minZ < -7 || maxZ > 7;
+    this.frameCenter.set(touchesEdge ? cx * 0.35 : cx, 0.4, touchesEdge ? cz * 0.35 : cz);
     const spread = Math.max(maxX - minX, maxZ - minZ, 7);
-    this.frameDist = Math.min(Math.max(spread * 1.9 + 12, 20), 48);
+    this.frameDist = Math.min(Math.max(spread * 2.15 + 13, 22), 52);
     this.resetView(true);
   }
 
   setAutoRotate(v: boolean) { this.controls.autoRotate = v; }
+
+  /** Anima la caída de un componente a su agujero (tour guiado). */
+  dropComponent(compId: string) {
+    const group = this.compGroups.get(compId);
+    if (!group) return;
+    group.position.y = 7;
+    this.dropAnim = { compId, group, start: this.clock.getElapsedTime(), dur: 0.85 };
+  }
 
   private resize() {
     const w = this.container.clientWidth || 320;
@@ -433,12 +455,30 @@ export class BreadboardScene {
     }
 
     const circuitEnergized = poweredIds.size > 0;
+    const jumpers = computeJumpers(spec, placed);
     spec.connections.forEach((wire, i) => {
-      const a = terminalWorld(spec, placed, wire.from);
-      const b = terminalWorld(spec, placed, wire.to);
-      if (!a || !b) return;
+      const j = jumpers.get(wire.id);
+      if (!j) return;
+      const a = j.from;
+      const b = j.to;
+      if (j.internal) {
+        // Ya están en la misma red interna (fila/riel): enlace ámbar tenue a ras de la placa
+        const isHlI = highlightConnectionId === wire.id;
+        const curveI = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(a.x, 0.32, a.z),
+          new THREE.Vector3((a.x + b.x) / 2, 0.45, (a.z + b.z) / 2),
+          new THREE.Vector3(b.x, 0.32, b.z),
+        ]);
+        const matI = new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: isHlI ? 0.95 : 0.45 });
+        const tubeI = new THREE.Mesh(new THREE.TubeGeometry(curveI, 12, isHlI ? 0.09 : 0.055, 6), matI);
+        tubeI.name = `wire-${wire.id}`;
+        tubeI.userData = { connectionId: wire.id };
+        this.dynamic.add(tubeI);
+        this.wireMeshes.set(wire.id, tubeI);
+        return;
+      }
       const dist = Math.hypot(b.x - a.x, b.z - a.z);
-      const lift = Math.min(1.2 + dist * 0.16, 3.4);
+      const lift = Math.min(Math.max(1.2 + dist * 0.16, a.y + 0.9, b.y + 0.9), 6.5);
       const mid = new THREE.Vector3((a.x + b.x) / 2, lift + 0.7, (a.z + b.z) / 2);
       const p0 = new THREE.Vector3(a.x, Math.max(a.y, 0.5), a.z);
       const p1 = new THREE.Vector3(a.x, lift, a.z);
@@ -461,31 +501,39 @@ export class BreadboardScene {
       this.wireMeshes.set(wire.id, tube);
     });
 
-    // Marcadores ámbar en el pin exacto (componente o extremos del cable resaltado)
-    const markerTargets: string[] = [];
+    // Marcadores ámbar en el agujero exacto (pin del componente o extremos del jumper resaltado)
+    const markerPoints: { x: number; y: number; z: number; hole: boolean }[] = [];
     if (highlightConnectionId) {
-      const w = spec.connections.find((c) => c.id === highlightConnectionId);
-      if (w) markerTargets.push(w.from, w.to);
+      const j = jumpers.get(highlightConnectionId);
+      if (j) {
+        markerPoints.push({ x: j.from.x, y: j.from.y, z: j.from.z, hole: !!j.from.hole });
+        markerPoints.push({ x: j.to.x, y: j.to.y, z: j.to.z, hole: !!j.to.hole });
+      }
     } else if (highlightComponentId) {
       const comp = spec.components.find((c) => c.id === highlightComponentId);
-      if (comp) for (const t of terminalsFor(comp.type)) markerTargets.push(`${comp.id}.${t}`);
+      if (comp) {
+        for (const t of terminalsFor(comp.type)) {
+          const w = terminalWorld(spec, placed, `${comp.id}.${t}`);
+          if (w) markerPoints.push({ x: w.x, y: w.y, z: w.z, hole: !!placed[comp.id]?.legHoles?.[t] });
+        }
+      }
     }
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xffb020 });
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.5 });
-    for (const ep of markerTargets) {
-      const w = terminalWorld(spec, placed, ep);
-      if (!w) continue;
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.1, 10, 28), ringMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(w.x, 0.16, w.z);
-      ring.name = 'pin-marker-ring';
-      this.dynamic.add(ring);
+    for (const pt of markerPoints) {
+      if (pt.hole) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.1, 10, 28), ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(pt.x, 0.16, pt.z);
+        ring.name = 'pin-marker-ring';
+        this.dynamic.add(ring);
+      }
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.4, 8), beamMat);
-      beam.position.set(w.x, 1.9, w.z);
+      beam.position.set(pt.x, pt.y + 1.7, pt.z);
       beam.name = 'pin-marker-beam';
       this.dynamic.add(beam);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), ringMat);
-      tip.position.set(w.x, 3.65, w.z);
+      tip.position.set(pt.x, pt.y + 3.6, pt.z);
       tip.name = 'pin-marker-tip';
       this.dynamic.add(tip);
     }

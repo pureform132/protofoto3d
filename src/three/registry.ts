@@ -33,13 +33,31 @@ export function genericBuilder(id: string, label: string): THREE.Group {
   return g;
 }
 
+/**
+ * Escalado de precisión: ajusta la separación entre patas de cada modelo al pitch
+ * entero de la protoboard (1 unidad = 1 agujero) sin reconstruir cada modelo.
+ * LED/diodo/capacitores y el set B ya traen patas enteras desde el builder.
+ */
+const LEG_SNAP: Record<string, { sx?: number; sz?: number }> = {
+  transistor: { sx: 1 / 0.9 },
+  'chip-dip': { sx: 1 / 1.1 },
+  buzzer: { sx: 1.25 },
+  'dc-motor': { sx: 1.25 },
+  'seven-segment': { sx: 1.25 },
+  lcd1602: { sx: 1.25 },
+  generic: { sx: 1 / 1.2 },
+};
+
 export function buildComponent(type: ComponentType, id: string, label: string): THREE.Group {
   const builder = BUILDERS[type] ?? genericBuilder;
+  let group: THREE.Group;
   try {
-    const group = builder(id, label);
+    group = builder(id, label);
     if (!group.userData?.componentId) group.userData = { ...(group.userData ?? {}), componentId: id, type, label };
-    return group;
   } catch {
-    return genericBuilder(id, label);
+    group = genericBuilder(id, label);
   }
+  const snap = LEG_SNAP[type] ?? (builder === genericBuilder ? LEG_SNAP.generic : undefined);
+  if (snap) group.scale.set(snap.sx ?? 1, 1, snap.sz ?? 1);
+  return group;
 }

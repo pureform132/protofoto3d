@@ -1,15 +1,179 @@
-import type { CircuitSpec } from '../types';
-import { endpointLabel, parseEndpoint } from './electric';
+import type { CircuitComponent, CircuitSpec } from '../types';
+import { endpointLabel, friendlyTerminal, parseEndpoint, terminalsFor } from './electric';
+
+/**
+ * Layout exacto sobre la protoboard real:
+ * - Rejilla de agujeros: columnas 1..31 (x = col-16), filas a–j + rieles (+/− arriba y abajo).
+ * - Cada pata aterriza en un agujero entero y ÚNICO (sin compartir con otras patas).
+ * - Los cuerpos no se solapan entre sí ni pisan patas ajenas (rectángulos de ocupación).
+ * - Los jumpers entre redes distintas caen en huecos LIBRES de la misma red
+ *   (misma fila a–e / f–j o mismo riel), nunca en el hueco de otra pata.
+ * - Si dos terminales ya comparten red (misma fila/riel), no hace falta cable.
+ */
+
+export type RowId = 'T+' | 'T-' | 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'B-' | 'B+';
+
+export interface LegHole {
+  col: number;
+  row: RowId;
+  z: number;
+}
 
 export interface PlacedComponent {
   id: string;
+  /** Origen del modelo en coordenadas mundo (puede ser fraccional para alinear patas). */
   x: number;
   z: number;
   rotY: number;
+  /** Agujero exacto de cada terminal (por nombre de terminal). */
+  legHoles: Record<string, LegHole>;
+  /** Agujeros ocupados por patas extra del modelo que no son terminales eléctricas (ej. patas traseras). */
+  extraHoles: LegHole[];
 }
 
 export type Placement = Record<string, PlacedComponent>;
 
+interface RowDef { id: RowId; z: number; group: string }
+
+export const ROWS: RowDef[] = [
+  { id: 'T+', z: -9, group: 'T+' },
+  { id: 'T-', z: -8, group: 'T-' },
+  { id: 'a', z: -6.5, group: 'E' },
+  { id: 'b', z: -5.5, group: 'E' },
+  { id: 'c', z: -4.5, group: 'E' },
+  { id: 'd', z: -3.5, group: 'E' },
+  { id: 'e', z: -2.5, group: 'E' },
+  { id: 'f', z: 2.5, group: 'F' },
+  { id: 'g', z: 3.5, group: 'F' },
+  { id: 'h', z: 4.5, group: 'F' },
+  { id: 'i', z: 5.5, group: 'F' },
+  { id: 'j', z: 6.5, group: 'F' },
+  { id: 'B-', z: 8, group: 'B-' },
+  { id: 'B+', z: 9, group: 'B+' },
+];
+
+const rowById = (id: RowId): RowDef => ROWS.find((r) => r.id === id)!;
+const nearestRow = (z: number): RowDef =>
+  ROWS.reduce((best, r) => (Math.abs(r.z - z) < Math.abs(best.z - z) ? r : best), ROWS[0]);
+
+export function netOfHole(col: number, row: RowId): string {
+  const def = rowById(row);
+  if (def.group === 'E' || def.group === 'F') return `C${col}:${def.group}`;
+  return `R:${row}`;
+}
+
+export function holeLabel(col: number, row: RowId): string {
+  switch (row) {
+    case 'T+': return `columna ${col}, riel + de arriba`;
+    case 'T-': return `columna ${col}, riel − de arriba`;
+    case 'B-': return `columna ${col}, riel − de abajo`;
+    case 'B+': return `columna ${col}, riel + de abajo`;
+    default: return `columna ${col}, fila ${row}`;
+  }
+}
+
+export function boardLabel(x: number, z: number): string {
+  const col = Math.max(1, Math.min(31, Math.round(x + 16)));
+  return holeLabel(col, nearestRow(z).id);
+}
+
+// ---------------------------------------------------------------------------
+// Definiciones por tipo: patas (dx,dz enteros salvo origen) y cuerpo (rect)
+// ---------------------------------------------------------------------------
+
+interface LegDef { t: string; dx: number; dz: number }
+interface CompDef {
+  legs: LegDef[];
+  extraLegs?: { dx: number; dz: number }[];
+  half: { x: number; z: number };
+  center?: { x: number; z: number };
+  virtual?: boolean;
+  prefRot?: number[];
+}
+
+const chipLegs: LegDef[] = [
+  { t: '1', dx: -1, dz: -3 }, { t: '2', dx: -1, dz: -1 }, { t: '3', dx: -1, dz: 1 }, { t: '4', dx: -1, dz: 3 },
+  { t: '5', dx: 1, dz: 3 }, { t: '6', dx: 1, dz: 1 }, { t: '7', dx: 1, dz: -1 }, { t: '8', dx: 1, dz: -3 },
+];
+const sevenSegLegs: LegDef[] = ['COM', 'A', 'B', 'C', 'D', 'E', 'F', 'G'].map((t, i) => ({ t, dx: -3.5 + i, dz: 2 }));
+
+const DEFS: Record<string, CompDef> = {
+  resistor: { legs: [{ t: 'A', dx: -3, dz: 0 }, { t: 'B', dx: 3, dz: 0 }], half: { x: 3.2, z: 0.6 } },
+  led: { legs: [{ t: '+', dx: -0.5, dz: 0 }, { t: '-', dx: 0.5, dz: 0 }], half: { x: 0.9, z: 0.9 } },
+  diode: { legs: [{ t: 'anode', dx: -2, dz: 0 }, { t: 'cathode', dx: 2, dz: 0 }], half: { x: 2.1, z: 0.6 } },
+  'capacitor-electrolytic': { legs: [{ t: '+', dx: -0.5, dz: 0 }, { t: '-', dx: 0.5, dz: 0 }], half: { x: 1, z: 1 } },
+  'capacitor-ceramic': { legs: [{ t: 'A', dx: -1, dz: 0 }, { t: 'B', dx: 1, dz: 0 }], half: { x: 1.1, z: 0.7 } },
+  'battery-9v': { legs: [], half: { x: 1.3, z: 0.9 }, virtual: true },
+  'battery-aa': { legs: [], half: { x: 0.9, z: 0.9 }, virtual: true },
+  pushbutton: {
+    legs: [{ t: 'A', dx: -1, dz: 1 }, { t: 'B', dx: 1, dz: 1 }],
+    extraLegs: [{ dx: -1, dz: -1 }, { dx: 1, dz: -1 }],
+    half: { x: 1.4, z: 1.4 },
+  },
+  potentiometer: {
+    legs: [{ t: '1', dx: -1, dz: 1.35 }, { t: '2', dx: 0, dz: 1.35 }, { t: '3', dx: 1, dz: 1.35 }],
+    half: { x: 1.6, z: 1.6 },
+  },
+  'slide-switch': {
+    legs: [{ t: 'A', dx: -1, dz: 0.5 }, { t: 'B', dx: 1, dz: 0.5 }],
+    extraLegs: [{ dx: 0, dz: 0.5 }],
+    half: { x: 1.7, z: 1 },
+  },
+  'arduino-uno': {
+    legs: [
+      { t: '5V', dx: 3.1, dz: -3 }, { t: 'GND', dx: 3.1, dz: -2 },
+      { t: 'D2', dx: 3.1, dz: -1 }, { t: 'D13', dx: 3.1, dz: 1 },
+    ],
+    half: { x: 3.2, z: 4.6 },
+    prefRot: [90],
+  },
+  'chip-dip': { legs: chipLegs, half: { x: 1.3, z: 3.7 }, prefRot: [90] },
+  transistor: {
+    legs: [{ t: 'C', dx: -1, dz: 1.2 }, { t: 'B', dx: 0, dz: 1.2 }, { t: 'E', dx: 1, dz: 1.2 }],
+    half: { x: 1.1, z: 1.3 },
+  },
+  relay: {
+    legs: [{ t: 'VCC', dx: -2, dz: 2.2 }, { t: 'GND', dx: 0, dz: 2.2 }, { t: 'IN', dx: 2, dz: 2.2 }],
+    half: { x: 2.9, z: 2.7 },
+  },
+  buzzer: { legs: [{ t: '+', dx: -1, dz: 1.4 }, { t: '-', dx: 1, dz: 1.4 }], half: { x: 2, z: 1.8 } },
+  'dc-motor': { legs: [{ t: '+', dx: -1, dz: 1.4 }, { t: '-', dx: 1, dz: 1.4 }], half: { x: 3.6, z: 1.7 } },
+  servo: {
+    legs: [{ t: 'VCC', dx: -1, dz: 2.4 }, { t: 'GND', dx: 0, dz: 2.4 }, { t: 'SIG', dx: 1, dz: 2.4 }],
+    half: { x: 2.3, z: 2.4 },
+  },
+  ultrasonic: {
+    legs: [
+      { t: 'VCC', dx: -3, dz: 2.6 }, { t: 'TRIG', dx: -1, dz: 2.6 },
+      { t: 'ECHO', dx: 1, dz: 2.6 }, { t: 'GND', dx: 3, dz: 2.6 },
+    ],
+    half: { x: 3.9, z: 1.7 },
+    center: { x: 0, z: 0.8 },
+  },
+  lcd1602: {
+    legs: [
+      { t: 'VCC', dx: -3, dz: 2.6 }, { t: 'GND', dx: -1, dz: 2.6 },
+      { t: 'SDA', dx: 1, dz: 2.6 }, { t: 'SCL', dx: 3, dz: 2.6 },
+    ],
+    half: { x: 6.3, z: 2.9 },
+    center: { x: 0, z: 0.8 },
+  },
+  'seven-segment': { legs: sevenSegLegs, half: { x: 4.4, z: 1.9 } },
+  generic: { legs: [{ t: 'A', dx: -1, dz: 0 }, { t: 'B', dx: 1, dz: 0 }], half: { x: 1.6, z: 1.2 } },
+};
+
+const defFor = (type: string): CompDef => DEFS[type] ?? DEFS.generic;
+
+const rotOff = (dx: number, dz: number, rot: number): [number, number] =>
+  rot === 90 ? [dz, -dx] : [dx, dz];
+
+const rotPoint = (x: number, z: number, rot: number): [number, number] => rotOff(x, z, rot);
+
+// ---------------------------------------------------------------------------
+// Orden BFS por topología
+// ---------------------------------------------------------------------------
+
+const SOURCE_TYPES = new Set(['arduino-uno', 'battery-9v', 'battery-aa']);
 const PRIORITY: Record<string, number> = {
   'arduino-uno': 0, 'battery-9v': 0, 'battery-aa': 0,
   'chip-dip': 1, transistor: 1, relay: 1,
@@ -17,44 +181,6 @@ const PRIORITY: Record<string, number> = {
   resistor: 3, diode: 3, 'capacitor-electrolytic': 3, 'capacitor-ceramic': 3, buzzer: 3,
   'seven-segment': 4, lcd1602: 4, ultrasonic: 4, servo: 4, 'dc-motor': 4, led: 4, generic: 5,
 };
-
-const SOURCE_TYPES = new Set(['arduino-uno', 'battery-9v', 'battery-aa']);
-
-/** Filas reales del campo, de la a a la j (salvo el hueco central entre e y f). */
-const ALL_ROWS = [-6.5, -5.5, -4.5, -3.5, -2.5, 2.5, 3.5, 4.5, 5.5, 6.5];
-const SLOT_COLS = [-12, -9, -6, -3, 0, 3, 6, 9, 12];
-const ROWS_A = [-5.5, -3.5, 3.5, 5.5];
-const ROWS_B = [-4.5, -2.5, 2.5, 4.5];
-
-/** Slots en serpiente: columna a columna, alternando filas A/B y de sentido. */
-const MAIN_SLOTS: { x: number; z: number }[] = [];
-SLOT_COLS.forEach((x, ci) => {
-  const rows = ci % 2 === 0 ? ROWS_A : [...ROWS_B].reverse();
-  for (const z of rows) MAIN_SLOTS.push({ x, z });
-});
-const slotKey = (x: number, z: number) => `${x},${z}`;
-const OVERFLOW_SLOTS: { x: number; z: number }[] = [];
-for (let x = -15; x <= 15; x++) {
-  for (const z of ALL_ROWS) {
-    if (!MAIN_SLOTS.some((s) => s.x === x && s.z === z)) OVERFLOW_SLOTS.push({ x, z });
-  }
-}
-
-function forcedPlacement(c: { id: string; type: string }): PlacedComponent | null {
-  switch (c.type) {
-    case 'arduino-uno': return { id: c.id, x: -13.2, z: 0, rotY: Math.PI / 2 };
-    case 'battery-9v': return { id: c.id, x: -13, z: -6.5, rotY: 0 };
-    case 'battery-aa': return { id: c.id, x: -13, z: 6.5, rotY: Math.PI / 2 };
-    case 'lcd1602': return { id: c.id, x: 9.5, z: -4.5, rotY: 0 };
-    case 'ultrasonic': return { id: c.id, x: 10.5, z: 4.5, rotY: 0 };
-    default: return null;
-  }
-}
-
-/** Solo el DIP va vertical; el resto en 0: el vecino cercano ya da cables cortos sin girar. */
-function rotFor(type: string): number {
-  return type === 'chip-dip' ? Math.PI / 2 : 0;
-}
 
 function buildAdjacency(spec: CircuitSpec): Map<string, string[]> {
   const adj = new Map<string, string[]>(spec.components.map((c) => [c.id, []]));
@@ -70,7 +196,6 @@ function buildAdjacency(spec: CircuitSpec): Map<string, string[]> {
   return adj;
 }
 
-/** BFS desde las fuentes; si queda una isla sin conectar, se siembra desde la siguiente pieza. */
 function bfsOrder(spec: CircuitSpec, adj: Map<string, string[]>): string[] {
   const order: string[] = [];
   const visited = new Set<string>();
@@ -96,98 +221,194 @@ function bfsOrder(spec: CircuitSpec, adj: Map<string, string[]>): string[] {
   return order;
 }
 
-/** Colocación por topología: en orden BFS, cada pieza junto a sus vecinos ya colocados. */
+// ---------------------------------------------------------------------------
+// Asignador de agujeros sin colisiones
+// ---------------------------------------------------------------------------
+
+interface Rect { x1: number; x2: number; z1: number; z2: number }
+const rectsOverlap = (a: Rect, b: Rect, m: number) =>
+  a.x1 - m < b.x2 && a.x2 + m > b.x1 && a.z1 - m < b.z2 && a.z2 + m > b.z1;
+const pointInRect = (x: number, z: number, r: Rect, m: number) =>
+  x > r.x1 - m && x < r.x2 + m && z > r.z1 - m && z < r.z2 + m;
+
+interface Candidate {
+  score: number;
+  originX: number;
+  originZ: number;
+  rot: number;
+  legHoles: Record<string, LegHole>;
+  extraHoles: LegHole[];
+  rect: Rect;
+  legPoints: { x: number; z: number }[];
+}
+
 export function layoutCircuit(spec: CircuitSpec): Placement {
   const placed: Placement = {};
-  const byId = new Map(spec.components.map((c) => [c.id, c]));
-  for (const c of spec.components) {
-    const f = forcedPlacement(c);
-    if (f) placed[c.id] = f;
-  }
-
+  const occupied = new Set<string>();
+  const rects: Rect[] = [];
+  const legPoints: { x: number; z: number }[] = [];
   const adj = buildAdjacency(spec);
-  const used = new Set<string>();
-  const takeSlot = (ref: { x: number; z: number } | null) => {
-    const pick = (pool: { x: number; z: number }[]) => {
-      let best: { x: number; z: number } | null = null;
-      let bestScore = Infinity;
-      pool.forEach((s, i) => {
-        if (used.has(slotKey(s.x, s.z))) return;
-        const score = ref ? (s.x - ref.x) ** 2 + (s.z - ref.z) ** 2 : i;
-        if (score < bestScore) { bestScore = score; best = s; }
-      });
-      return best;
-    };
-    const s = pick(MAIN_SLOTS) ?? pick(OVERFLOW_SLOTS) ?? { x: 0, z: 0 };
-    used.add(slotKey(s.x, s.z));
-    return s;
+  const order = bfsOrder(spec, adj);
+  const byId = new Map(spec.components.map((c) => [c.id, c]));
+
+  const tryPlace = (comp: CircuitComponent, margin: number, ignoreRects: boolean): Candidate | null => {
+    const def = defFor(comp.type);
+    const neighbors = (adj.get(comp.id) ?? []).map((n) => placed[n]).filter(Boolean) as PlacedComponent[];
+    const anchor = neighbors.length
+      ? {
+          x: neighbors.reduce((s, p) => s + p.x, 0) / neighbors.length,
+          z: neighbors.reduce((s, p) => s + p.z, 0) / neighbors.length,
+        }
+      : SOURCE_TYPES.has(comp.type)
+        ? { x: -12, z: -4.5 }
+        : { x: 0, z: 0 };
+    // Ancla de cadena para fuentes virtuales (baterías): sin patas, no deben arrastrar al resto al riel
+    const chainAnchor = def.virtual ? { x: -12, z: -4.5 } : null;
+    const rots = def.prefRot ? [...def.prefRot, ...(def.prefRot[0] === 90 ? [0] : [90])] : [0, 90];
+    let best: Candidate | null = null;
+
+    for (const rot of rots) {
+      const rotPenalty = rots.indexOf(rot) * 4;
+      for (let col = 1; col <= 31; col++) {
+        for (const row of ROWS) {
+          let originX: number, originZ: number;
+          if (def.legs.length) {
+            const [odx, odz] = rotOff(def.legs[0].dx, def.legs[0].dz, rot);
+            originX = col - 16 - odx;
+            originZ = row.z - odz;
+          } else {
+            originX = col - 16;
+            originZ = row.z;
+          }
+
+          // Patas → agujeros enteros únicos
+          const legHoles: Record<string, LegHole> = {};
+          const extraHoles: LegHole[] = [];
+          const points: { x: number; z: number }[] = [];
+          let valid = true;
+          const allLegs: { t?: string; dx: number; dz: number }[] = [
+            ...def.legs.map((l) => ({ t: l.t, dx: l.dx, dz: l.dz })),
+            ...(def.extraLegs ?? []).map((l) => ({ dx: l.dx, dz: l.dz })),
+          ];
+          for (const leg of allLegs) {
+            const [odx, odz] = rotOff(leg.dx, leg.dz, rot);
+            const wx = originX + odx;
+            const wz = originZ + odz;
+            const c2 = Math.round(wx + 16);
+            if (c2 < 1 || c2 > 31) { valid = false; break; }
+            const r2 = nearestRow(wz);
+            if (Math.abs(r2.z - wz) > 0.22) { valid = false; break; }
+            const key = `${c2}:${r2.id}`;
+            if (occupied.has(key)) { valid = false; break; }
+            const hole: LegHole = { col: c2, row: r2.id, z: r2.z };
+            if (leg.t) legHoles[leg.t] = hole;
+            else extraHoles.push(hole);
+            points.push({ x: wx, z: wz });
+            // huespedes temporales para detectar duplicados dentro del propio candidato
+            occupied.add(key);
+          }
+          if (!valid) {
+            for (const p of points) {
+              const rr = nearestRow(p.z);
+              occupied.delete(`${Math.round(p.x + 16)}:${rr.id}`);
+            }
+            continue;
+          }
+
+          // Rectángulo del cuerpo (sin solapes ni patas ajenas debajo)
+          const [cxo, czo] = rotPoint(def.center?.x ?? 0, def.center?.z ?? 0, rot);
+          const halfX = rot === 90 ? def.half.z : def.half.x;
+          const halfZ = rot === 90 ? def.half.x : def.half.z;
+          const rect: Rect = {
+            x1: originX + cxo - halfX, x2: originX + cxo + halfX,
+            z1: originZ + czo - halfZ, z2: originZ + czo + halfZ,
+          };
+          let rectOk = rect.x1 >= -17 && rect.x2 <= 17 && rect.z1 >= -10 && rect.z2 <= 10;
+          if (rectOk && !ignoreRects) {
+            rectOk =
+              !rects.some((r) => rectsOverlap(rect, r, margin)) &&
+              !legPoints.some((p) => pointInRect(p.x, p.z, rect, margin)) &&
+              !points.some((p) => rects.some((r) => pointInRect(p.x, p.z, r, margin)));
+          }
+          if (!rectOk) {
+            for (const p of points) {
+              const rr = nearestRow(p.z);
+              occupied.delete(`${Math.round(p.x + 16)}:${rr.id}`);
+            }
+            continue;
+          }
+
+          const chainRef =
+            def.virtual && !neighbors.length
+              ? chainAnchor
+              : neighbors.length
+                ? (() => {
+                    // Para la primera pieza de una cadena tras una fuente virtual, empuja el ancla 6 columnas a la derecha
+                    const src = neighbors.find((n) => defFor(byId.get(n.id)?.type ?? '').virtual);
+                    return src ? { x: src.x + 8, z: -4.5 } : anchor;
+                  })()
+                : anchor;
+          const rowDef = def.legs.length
+            ? nearestRow(originZ + rotOff(def.legs[0].dx, def.legs[0].dz, rot)[1])
+            : nearestRow(originZ);
+          const railPenalty = rowDef.group.startsWith('R:') || rowDef.id.startsWith('T') || rowDef.id.startsWith('B') ? 60 : 0;
+          const dist2 = (originX - chainRef!.x) ** 2 + (originZ - chainRef!.z) ** 2;
+          const score = dist2 + railPenalty + rotPenalty + Math.abs(originX) * 0.001;
+          if (!best || score < best.score) {
+            best = { score, originX, originZ, rot, legHoles, extraHoles, rect, legPoints: points };
+          }
+          // liberar para seguir buscando (se reserva al aplicar)
+          for (const p of points) {
+            const rr = nearestRow(p.z);
+            occupied.delete(`${Math.round(p.x + 16)}:${rr.id}`);
+          }
+        }
+      }
+    }
+    return best;
   };
 
-  for (const id of bfsOrder(spec, adj)) {
-    if (placed[id]) continue;
+  for (const id of order) {
     const comp = byId.get(id);
     if (!comp) continue;
-    const refs = (adj.get(id) ?? []).map((nb) => placed[nb]).filter(Boolean) as PlacedComponent[];
-    const ref = refs.length
-      ? { x: refs.reduce((sum, r) => sum + r.x, 0) / refs.length, z: refs.reduce((sum, r) => sum + r.z, 0) / refs.length }
-      : null;
-    const s = takeSlot(ref);
-    placed[id] = { id, x: s.x, z: s.z, rotY: rotFor(comp.type) };
+    const best =
+      tryPlace(comp, 0.35, false) ??
+      tryPlace(comp, 0.05, false) ??
+      tryPlace(comp, 0, true);
+    if (!best) {
+      placed[id] = { id, x: 0, z: 0, rotY: 0, legHoles: {}, extraHoles: [] };
+      continue;
+    }
+    placed[id] = {
+      id,
+      x: best.originX,
+      z: best.originZ,
+      rotY: (best.rot * Math.PI) / 2,
+      legHoles: best.legHoles,
+      extraHoles: best.extraHoles,
+    };
+    for (const h of [...Object.values(best.legHoles), ...best.extraHoles]) occupied.add(`${h.col}:${h.row}`);
+    rects.push(best.rect);
+    legPoints.push(...best.legPoints);
   }
   return placed;
 }
 
+// ---------------------------------------------------------------------------
+// Posición mundo de un terminal: agujero exacto si es pata; ancla si es batería
+// ---------------------------------------------------------------------------
+
 function localOffset(type: string, terminal: string): { x: number; z: number } {
-  switch (type) {
-    case 'resistor': return terminal === 'A' ? { x: -3, z: 0 } : { x: 3, z: 0 };
-    case 'led': return terminal === '+' ? { x: -0.55, z: 0 } : { x: 0.55, z: 0 };
-    case 'diode': return terminal === 'anode' ? { x: -1.8, z: 0 } : { x: 1.8, z: 0 };
-    case 'capacitor-electrolytic': return terminal === '+' ? { x: -0.7, z: 0 } : { x: 0.7, z: 0 };
-    case 'capacitor-ceramic': return terminal === 'A' ? { x: -1, z: 0 } : { x: 1, z: 0 };
-    case 'battery-9v': return terminal === 'pos' ? { x: 0.6, z: 0 } : { x: -0.6, z: 0 };
-    case 'battery-aa': return terminal === 'pos' ? { x: 0, z: 0 } : { x: 0.55, z: 0 };
-    case 'pushbutton': return terminal === 'A' ? { x: -1.05, z: 1.05 } : { x: 1.05, z: 1.05 };
-    case 'slide-switch': return terminal === 'A' ? { x: -1.05, z: 0.5 } : { x: 1.05, z: 0.5 };
-    case 'potentiometer': {
-      const map: Record<string, number> = { '1': -1.05, '2': 0, '3': 1.05 };
-      return { x: map[terminal] ?? 0, z: 1.35 };
-    }
-    case 'arduino-uno': {
-      const map: Record<string, number> = { '5V': -3.4, GND: -2.4, D2: -1.2, D13: 1.2 };
-      return { x: 3.1, z: map[terminal] ?? 0 };
-    }
-    case 'chip-dip': {
-      const n = parseInt(terminal, 10);
-      const left = n >= 1 && n <= 4;
-      return { x: left ? -1.1 : 1.1, z: left ? -3 + (n - 1) * 2 : 3 - (n - 5) * 2 };
-    }
-    case 'transistor': {
-      const map: Record<string, number> = { C: -0.9, B: 0, E: 0.9 };
-      return { x: map[terminal] ?? 0, z: 1.2 };
-    }
-    case 'relay': {
-      const map: Record<string, number> = { VCC: -2, GND: 0, IN: 2 };
-      return { x: map[terminal] ?? 0, z: 2.2 };
-    }
-    case 'buzzer': case 'dc-motor': return terminal === '+' ? { x: -0.8, z: 1.4 } : { x: 0.8, z: 1.4 };
-    case 'servo': {
-      const map: Record<string, number> = { VCC: -1, GND: 0, SIG: 1 };
-      return { x: map[terminal] ?? 0, z: 2.4 };
-    }
-    case 'ultrasonic': {
-      const map: Record<string, number> = { VCC: -3, TRIG: -1, ECHO: 1, GND: 3 };
-      return { x: map[terminal] ?? 0, z: 2.6 };
-    }
-    case 'lcd1602': {
-      const map: Record<string, number> = { VCC: -2.4, GND: -0.8, SDA: 0.8, SCL: 2.4 };
-      return { x: map[terminal] ?? 0, z: 2.6 };
-    }
-    case 'seven-segment': {
-      const order = ['COM', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
-      return { x: -2.8 + order.indexOf(terminal) * 0.8, z: 2 };
-    }
-    default: return terminal === 'A' || terminal === '+' ? { x: -1.6, z: 0 } : { x: 1.6, z: 0 };
-  }
+  // Baterías: sin patas en agujeros; anclas en sus terminales reales del modelo
+  if (type === 'battery-9v') return terminal === 'pos' ? { x: 0.6, z: 0 } : { x: -0.6, z: 0 };
+  if (type === 'battery-aa') return terminal === 'pos' ? { x: 0, z: 0 } : { x: 0.55, z: 0 };
+  const def = defFor(type);
+  const leg = def.legs.find((l) => l.t === terminal);
+  if (leg) return { x: leg.dx, z: leg.dz };
+  const terms = terminalsFor(type as never);
+  const idx = Math.max(0, terms.indexOf(terminal));
+  const anyLeg = def.legs[Math.min(idx, def.legs.length - 1)];
+  return anyLeg ? { x: anyLeg.dx, z: anyLeg.dz } : { x: idx === 0 ? -0.6 : 0.6, z: 0 };
 }
 
 export function terminalWorld(spec: CircuitSpec, placed: Placement, ep: string): { x: number; y: number; z: number } | null {
@@ -195,30 +416,97 @@ export function terminalWorld(spec: CircuitSpec, placed: Placement, ep: string):
   const p = placed[compId];
   const comp = spec.components.find((c) => c.id === compId);
   if (!p || !comp) return null;
+  const hole = p.legHoles?.[terminal];
+  if (hole) return { x: hole.col - 16, y: 0.25, z: hole.z };
   const o = localOffset(comp.type, terminal);
-  const cos = Math.cos(p.rotY), sin = Math.sin(p.rotY);
+  const rot = Math.round((p.rotY / (Math.PI / 2)) % 4) * 90;
+  const [odx, odz] = rotOff(o.x, o.z, rot);
   const y =
     comp.type === 'battery-9v' ? 4.45
     : comp.type === 'battery-aa' ? (terminal === 'pos' ? 3.85 : 0.8)
     : 0.35;
-  return {
-    x: p.x + o.x * cos + o.z * sin,
-    y,
-    z: p.z - o.x * sin + o.z * cos,
-  };
+  return { x: p.x + odx, y, z: p.z + odz };
 }
 
-export function boardLabel(x: number, z: number): string {
-  const col = Math.max(1, Math.min(63, Math.round(x) + 16));
-  const rz = Math.round(z);
-  let row = 0;
-  let best = Infinity;
-  ALL_ROWS.forEach((rowZ, i) => {
-    const d = Math.abs(rowZ - rz);
-    if (d < best) { best = d; row = i; }
-  });
-  return `columna ${col}, fila ${'abcdefghij'[row]}`;
+// ---------------------------------------------------------------------------
+// Jumpers: huecos libres de la misma red; conexión interna si ya comparten red
+// ---------------------------------------------------------------------------
+
+export interface JumperEnd {
+  x: number; y: number; z: number;
+  hole: LegHole | null;
+  label: string;
 }
+
+export interface JumperInfo {
+  id: string;
+  from: JumperEnd;
+  to: JumperEnd;
+  internal: boolean;
+}
+
+function freeHoleNear(net: string, ref: LegHole, occupied: Set<string>): LegHole | null {
+  const candidates: LegHole[] = [];
+  for (let col = 1; col <= 31; col++) {
+    for (const row of ROWS) {
+      if (netOfHole(col, row.id) === net) candidates.push({ col, row: row.id, z: row.z });
+    }
+  }
+  candidates.sort(
+    (a, b) =>
+      Math.abs(a.col - ref.col) * 2 + Math.abs(a.z - ref.z) - (Math.abs(b.col - ref.col) * 2 + Math.abs(b.z - ref.z)),
+  );
+  const found = candidates.find((h) => !occupied.has(`${h.col}:${h.row}`)) ?? null;
+  if (found) occupied.add(`${found.col}:${found.row}`);
+  return found;
+}
+
+export function computeJumpers(spec: CircuitSpec, placed: Placement): Map<string, JumperInfo> {
+  const occupied = new Set<string>();
+  for (const p of Object.values(placed)) {
+    for (const h of [...Object.values(p.legHoles ?? {}), ...(p.extraHoles ?? [])]) {
+      occupied.add(`${h.col}:${h.row}`);
+    }
+  }
+  const out = new Map<string, JumperInfo>();
+
+  const holeEnd = (h: LegHole): JumperEnd => ({
+    x: h.col - 16, y: 0.25, z: h.z, hole: h, label: holeLabel(h.col, h.row),
+  });
+  const anchorEnd = (ep: string): JumperEnd => {
+    const w = terminalWorld(spec, placed, ep);
+    return {
+      x: w?.x ?? 0, y: w?.y ?? 0.35, z: w?.z ?? 0, hole: null,
+      label: endpointLabel(spec, ep),
+    };
+  };
+
+  for (const conn of spec.connections) {
+    const a = parseEndpoint(conn.from);
+    const b = parseEndpoint(conn.to);
+    const holeA = placed[a.compId]?.legHoles?.[a.terminal] ?? null;
+    const holeB = placed[b.compId]?.legHoles?.[b.terminal] ?? null;
+    const netA = holeA ? netOfHole(holeA.col, holeA.row) : null;
+    const netB = holeB ? netOfHole(holeB.col, holeB.row) : null;
+
+    if (holeA && holeB && netA === netB) {
+      out.set(conn.id, { id: conn.id, from: holeEnd(holeA), to: holeEnd(holeB), internal: true });
+      continue;
+    }
+    const from = holeA
+      ? holeEnd(freeHoleNear(netA!, holeA, occupied) ?? holeA)
+      : anchorEnd(conn.from);
+    const to = holeB
+      ? holeEnd(freeHoleNear(netB!, holeB, occupied) ?? holeB)
+      : anchorEnd(conn.to);
+    out.set(conn.id, { id: conn.id, from, to, internal: false });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pasos de armado con agujeros exactos por pata
+// ---------------------------------------------------------------------------
 
 export interface AssemblyStep {
   id: string;
@@ -233,23 +521,36 @@ export function makeSteps(spec: CircuitSpec, placed: Placement): AssemblyStep[] 
   const byId = new Map(spec.components.map((c) => [c.id, c]));
   const order = bfsOrder(spec, buildAdjacency(spec));
   const orderedIds = [...order, ...spec.components.map((c) => c.id).filter((id) => !order.includes(id))];
+  const jumpers = computeJumpers(spec, placed);
+
   for (const id of orderedIds) {
     const c = byId.get(id);
     if (!c) continue;
     const p = placed[c.id];
+    const legs = terminalsFor(c.type)
+      .filter((t) => p?.legHoles?.[t])
+      .map((t) => `${friendlyTerminal(t)} → ${holeLabel(p.legHoles[t].col, p.legHoles[t].row)}`);
     steps.push({
       id: `place-${c.id}`,
       kind: 'place',
       componentId: c.id,
-      text: `Empuja las patitas de ${c.id}${c.value ? ` (${c.value})` : ''} en ${p ? boardLabel(p.x, p.z) : 'su hueco'}.`,
+      text: legs.length
+        ? `Empuja las patitas de ${c.id}${c.value ? ` (${c.value})` : ''}: ${legs.join(' · ')}.`
+        : `Deja ${c.id}${c.value ? ` (${c.value})` : ''} apoyado en su zona; sus cables salen de los terminales de arriba (+/−).`,
     });
   }
+
   for (const w of spec.connections) {
+    const j = jumpers.get(w.id);
+    if (!j) continue;
+    const color = w.color ? ` (${w.color})` : '';
     steps.push({
       id: `wire-${w.id}`,
       kind: 'wire',
       connectionId: w.id,
-      text: `Ahora el cable${w.color ? ` ${w.color}` : ''} va de ${endpointLabel(spec, w.from)} a ${endpointLabel(spec, w.to)}.`,
+      text: j.internal
+        ? `Sin cable: ${endpointLabel(spec, w.from)} (${j.from.label}) y ${endpointLabel(spec, w.to)} (${j.to.label}) ya se conectan dentro de la protoboard.`
+        : `Cable${color}: pincha un extremo en ${j.from.hole ? `${j.from.label} (hueco libre junto a ${endpointLabel(spec, w.from)})` : j.from.label} y el otro en ${j.to.hole ? `${j.to.label} (hueco libre junto a ${endpointLabel(spec, w.to)})` : j.to.label}.`,
     });
   }
   return steps;

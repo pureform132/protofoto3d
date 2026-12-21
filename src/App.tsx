@@ -18,6 +18,7 @@ type SceneHandle = {
   setAutoRotate: (v: boolean) => void;
   resetView: () => void;
   dispose: () => void;
+  dropComponent?: (id: string) => void;
 };
 
 interface ChatMsg { role: 'user' | 'assistant'; text: string }
@@ -219,13 +220,23 @@ export default function App() {
 
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
+  // Al terminar el tour (o al avanzar), marcar el paso como hecho sin tocar el estado del tour
+  const autoCheckStep = (stepId: string) => {
+    setDoneSteps((d) => (d[stepId] ? d : { ...d, [stepId]: true }));
+  };
+
   // Tour guiado: avanza solo por los pasos de armado resaltando en el 3D
   useEffect(() => {
     if (tourIndex === null) return;
     const step = steps[tourIndex];
     if (!step) { setTourIndex(null); return; }
-    if (step.componentId) { setSelectedComp(step.componentId); setSelectedConn(null); }
+    if (step.componentId) {
+      setSelectedComp(step.componentId);
+      setSelectedConn(null);
+      sceneRef.current?.dropComponent?.(step.componentId);
+    }
     if (step.connectionId) { setSelectedConn(step.connectionId); setSelectedComp(null); }
+    if (step.kind === 'wire' && step.connectionId) autoCheckStep(step.id);
     if (tourIndex === 0) go('vista3d');
     const id = window.setTimeout(() => {
       setTourIndex((i) => (i === null || i >= steps.length - 1 ? null : i + 1));

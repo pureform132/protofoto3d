@@ -225,7 +225,7 @@ function printPlane(
     std({
       map: makeTextTexture(text, color, canvasWidth, canvasHeight),
       transparent: true,
-      roughness: 0.55,
+      roughness: 0.5,
       metalness: 0,
       depthWrite: false,
     }),
@@ -447,12 +447,12 @@ function buildLed(id: string, label: string): THREE.Group {
   const goldMaterial = std({ color: 0xe8c766, metalness: 0.85, roughness: 0.3 });
 
   // Anode (+, left): one long leg/post from the board hole up to the die cup.
-  group.add(segment('led-anode-leg', -0.55, LEG_BOTTOM_Y, 0, -0.55, 1.92, 0, LEG_RADIUS, metal));
+  group.add(segment('led-anode-leg', -0.5, LEG_BOTTOM_Y, 0, -0.5, 1.92, 0, LEG_RADIUS, metal));
   // Cathode (−, right): leg up to the flange, then a flat internal leaf.
-  group.add(segment('led-cathode-leg', 0.55, LEG_BOTTOM_Y, 0, 0.55, 0.72, 0, LEG_RADIUS, metal));
+  group.add(segment('led-cathode-leg', 0.5, LEG_BOTTOM_Y, 0, 0.5, 0.72, 0, LEG_RADIUS, metal));
   const cathodeLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.0, 0.08), metal);
   cathodeLeaf.name = 'led-cathode-leaf';
-  cathodeLeaf.position.set(0.55, 1.22, 0);
+  cathodeLeaf.position.set(0.5, 1.22, 0);
   group.add(cathodeLeaf);
 
   // Reflector cup around the anode post top, with the glowing die on it.
@@ -471,10 +471,10 @@ function buildLed(id: string, label: string): THREE.Group {
 
   // Gold bond wire from the die sagging down to the cathode leaf top.
   group.add(segment('led-bond-wire-a', -0.52, 2.03, 0, 0.02, 1.93, 0, 0.022, goldMaterial));
-  group.add(segment('led-bond-wire-b', 0.02, 1.93, 0, 0.55, 1.7, 0, 0.022, goldMaterial));
+  group.add(segment('led-bond-wire-b', 0.02, 1.93, 0, 0.5, 1.7, 0, 0.022, goldMaterial));
 
   // Dome: flange, straight body and hemispherical top (radius 0.74 keeps the
-  // r=0.1 legs at x=±0.55 plus the internal cup/leaf inside the epoxy).
+  // r=0.1 legs at x=±0.5 plus the internal cup/leaf inside the epoxy).
   const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.18, 24), domeMaterial);
   flange.name = 'led-flange';
   flange.position.set(0, 0.62, 0);
@@ -519,12 +519,12 @@ function buildDiode(id: string, label: string): THREE.Group {
   const metal = legMaterial();
   const bodyMaterial = std({ color: 0xe86a1c, roughness: 0.42, metalness: 0.05 });
   const bodyY = 1.0;
-  const legX = 1.8;
+  const legX = 2;
 
   group.add(verticalLeg('diode-leg-left', -legX, 0, bodyY, metal));
   group.add(verticalLeg('diode-leg-right', legX, 0, bodyY, metal));
-  group.add(segment('diode-lead-left', -legX, bodyY, 0, -0.55, bodyY, 0, LEG_RADIUS, metal));
-  group.add(segment('diode-lead-right', 0.55, bodyY, 0, legX, bodyY, 0, LEG_RADIUS, metal));
+  group.add(segment('diode-lead-left', -legX, bodyY, 0, -0.5, bodyY, 0, LEG_RADIUS, metal));
+  group.add(segment('diode-lead-right', 0.5, bodyY, 0, legX, bodyY, 0, LEG_RADIUS, metal));
   group.add(ballJoint('diode-bend-left', -legX, bodyY, 0, LEG_RADIUS, metal));
   group.add(ballJoint('diode-bend-right', legX, bodyY, 0, LEG_RADIUS, metal));
 
@@ -584,8 +584,8 @@ function buildElectrolytic(id: string, label: string): THREE.Group {
   });
 
   // Anode (+) leg is the longer one: it reaches further up inside the can.
-  group.add(verticalLeg('electrolytic-leg-anode', -0.7, 0, 0.72, metal));
-  group.add(verticalLeg('electrolytic-leg-cathode', 0.7, 0, 0.42, metal));
+  group.add(verticalLeg('electrolytic-leg-anode', -0.5, 0, 0.72, metal));
+  group.add(verticalLeg('electrolytic-leg-cathode', 0.5, 0, 0.42, metal));
 
   const bung = new THREE.Mesh(
     new THREE.CylinderGeometry(0.82, 0.82, 0.16, 24),
@@ -611,7 +611,7 @@ function buildElectrolytic(id: string, label: string): THREE.Group {
 
   // Negative stripe on the cathode (+X) front quadrant.
   const stripe = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.912, 0.912, 2.15, 14, 1, true, 0.55, 0.75),
+    new THREE.CylinderGeometry(0.912, 0.912, 2.15, 14, 1, true, 0.5, 0.75),
     std({ map: makeStripeTexture(), roughness: 0.6 }),
   );
   stripe.name = 'electrolytic-negative-stripe';
@@ -651,7 +651,7 @@ function buildElectrolytic(id: string, label: string): THREE.Group {
   topCap.position.set(0, 2.83, 0);
   group.add(topCap);
 
-  const ventMaterial = std({ color: 0x2a2d31, metalness: 0.4, roughness: 0.55 });
+  const ventMaterial = std({ color: 0x2a2d31, metalness: 0.4, roughness: 0.5 });
   const ventA = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.03, 0.16), ventMaterial);
   ventA.name = 'electrolytic-vent-a';
   ventA.position.set(0, 2.895, 0);
@@ -690,7 +690,7 @@ function buildCeramic(id: string, label: string): THREE.Group {
   const color = ceramicColor(label);
   const metal = legMaterial();
   const legX = 1;
-  const bendY = 0.55;
+  const bendY = 0.5;
 
   group.add(verticalLeg('ceramic-leg-left', -legX, 0, bendY, metal));
   group.add(verticalLeg('ceramic-leg-right', legX, 0, bendY, metal));

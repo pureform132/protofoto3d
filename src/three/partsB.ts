@@ -189,7 +189,7 @@ function buildPushbutton(id: string, label: string): THREE.Group {
   g.add(cyl(0.68, 0.74, 0.55, MAT.red(), 0, 1.5, 0, 28));
   g.add(cyl(0.68, 0.68, 0.1, MAT.red(), 0, 1.8, 0, 28));
 
-  for (const [x, z] of [[-1.05, -1.05], [1.05, -1.05], [-1.05, 1.05], [1.05, 1.05]] as const) {
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
     g.add(leg(x, z, 0.5));
     g.add(link(x * 0.55, z * 0.55, x, z, 0.28));
   }
@@ -220,7 +220,7 @@ function buildPotentiometer(id: string, label: string): THREE.Group {
   }
   g.add(box(0.16, 0.08, 0.72, MAT.white(), 0, 2.6, 0.45));
 
-  for (const x of [-1.05, 0, 1.05]) {
+  for (const x of [-1, 0, 1]) {
     g.add(leg(x, 1.35, 0.55));
     g.add(link(x * 0.7, 0.7, x, 1.35, 0.32));
   }
@@ -246,7 +246,7 @@ function buildSlideSwitch(id: string, label: string): THREE.Group {
   g.add(box(0.74, 0.06, 0.12, MAT.black(), -0.85, 1.72, -0.2));
   g.add(box(0.74, 0.06, 0.12, MAT.black(), -0.85, 1.72, 0.2));
 
-  for (const x of [-1.05, 0, 1.05]) {
+  for (const x of [-1, 0, 1]) {
     g.add(leg(x, 0.5, 0.5));
     g.add(link(x, 0.1, x, 0.5, 0.3));
   }

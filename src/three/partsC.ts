@@ -388,10 +388,10 @@ function buildArduinoUno(id: string, label: string): THREE.Group {
   box(group, 0.44, 0.28, 3.4, MAT.black, headerX, top + 0.14, -2.3); // 5V/GND/D2
   box(group, 0.44, 0.28, 1.5, MAT.black, headerX, top + 0.14, 1.2); // D13
   const terminals: Array<{ name: string; z: number }> = [
-    { name: '5V', z: -3.4 },
-    { name: 'GND', z: -2.4 },
-    { name: 'D2', z: -1.2 },
-    { name: 'D13', z: 1.2 },
+    { name: '5V', z: -3 },
+    { name: 'GND', z: -2 },
+    { name: 'D2', z: -1 },
+    { name: 'D13', z: 1 },
   ];
   for (const t of terminals) {
     headerPinUp(group, 3.1, top + 0.28, t.z); // pin dorado visible en x = +3.1
