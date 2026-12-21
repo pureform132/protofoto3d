@@ -7,6 +7,7 @@ const TYPES = [
   'battery-9v', 'battery-aa', 'pushbutton', 'potentiometer', 'slide-switch',
   'arduino-uno', 'chip-dip', 'transistor', 'relay', 'buzzer',
   'dc-motor', 'servo', 'ultrasonic', 'lcd1602', 'seven-segment',
+  'ldr', 'rgb-led', 'mosfet-module', 'piezo-disc', 'ds18b20',
 ];
 
 const PROMPT = `Eres un ingeniero electrónico experto extrayendo circuitos desde una imagen (esquemático, dibujo a mano o foto de práctica).
@@ -27,7 +28,7 @@ Responde SOLO con un objeto JSON válido, sin markdown y sin explicaciones, con 
 Reglas estrictas:
 - type debe ser uno de: ${TYPES.join(', ')}.
 - NO calcules voltajes, corrientes ni potencias. Solo extrae lo visible. Si un valor no se lee, ponlo en "unknowns" y estima el campo solo si es el estándar obvio (ej. LED rojo, Arduino 5V).
-- Terminales válidas por tipo: resistor=A,B · led=+,- · diode=anode,cathode · capacitor-electrolytic=+,- · capacitor-ceramic=A,B · battery-9v=battery=pos,neg · pushbutton=A,B · potentiometer=1,2,3 · slide-switch=A,B · arduino-uno=5V,GND,D2,D13 · chip-dip=1..8 · transistor=C,B,E · relay=VCC,GND,IN · buzzer=+,- · dc-motor=+,- · servo=VCC,GND,SIG · ultrasonic=VCC,TRIG,ECHO,GND · lcd1602=VCC,GND,SDA,SCL · seven-segment=COM,A,B,C,D,E,F,G.
+- Terminales válidas por tipo: resistor=A,B · led=+,- · diode=anode,cathode · capacitor-electrolytic=+,- · capacitor-ceramic=A,B · battery-9v=battery=pos,neg · pushbutton=A,B · potentiometer=1,2,3 · slide-switch=A,B · arduino-uno=5V,GND,D2,D13 · chip-dip=1..8 · transistor=C,B,E · relay=VCC,GND,IN · buzzer=+,- · dc-motor=+,- · servo=VCC,GND,SIG · ultrasonic=VCC,TRIG,ECHO,GND · lcd1602=VCC,GND,SDA,SCL · seven-segment=COM,A,B,C,D,E,F,G · ldr=A,B · rgb-led=R,COM,G,B · mosfet-module=VIN,GND,PWM,OUT+,OUT- · piezo-disc=+,- · ds18b20=VCC,GND,DATA.
 - "from"/"to" usan formato "ID.TERMINAL" (ej. "U1.5V", "R1.A", "D1.-"). En cruces de cables, un punto significa conexión; sin punto NO hay conexión.
 - Respeta polaridades visibles (LED, diodos, electrolíticos, fuentes).
 - Si hay código Arduino en la imagen, úsalo solo para deducir pines conectados, no lo copies entero.

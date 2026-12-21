@@ -2,7 +2,9 @@ export type ComponentType =
   | 'resistor' | 'led' | 'diode' | 'capacitor-electrolytic' | 'capacitor-ceramic'
   | 'battery-9v' | 'battery-aa' | 'pushbutton' | 'potentiometer' | 'slide-switch'
   | 'arduino-uno' | 'chip-dip' | 'transistor' | 'relay' | 'buzzer'
-  | 'dc-motor' | 'servo' | 'ultrasonic' | 'lcd1602' | 'seven-segment' | 'generic';
+  | 'dc-motor' | 'servo' | 'ultrasonic' | 'lcd1602' | 'seven-segment'
+  | 'ldr' | 'rgb-led' | 'mosfet-module' | 'piezo-disc' | 'ds18b20' | 'protoboard'
+  | 'generic';
 
 export interface CircuitComponent {
   id: string;

@@ -37,6 +37,11 @@ const TYPE_WORDS: [RegExp, ComponentType][] = [
   [/\b(ultrasonico|ultrasónico|hcsr04|hc-sr04)\b/, 'ultrasonic'],
   [/\b(lcd|pantalla|display)\b/, 'lcd1602'],
   [/\b(display 7 segmentos|7 segmentos|siete segmentos)\b/, 'seven-segment'],
+  [/\b(fotorresistencia|fotoresistencia|ldr)\b/, 'ldr'],
+  [/\b(led rgb|rgb led|rgb)\b/, 'rgb-led'],
+  [/\b(modulo mosfet|mosfet|driver mosfet)\b/, 'mosfet-module'],
+  [/\b(disco piezo|piezoelectrico|piezo)\b/, 'piezo-disc'],
+  [/\b(ds18b20|sonda de temperatura|sensor de temperatura)\b/, 'ds18b20'],
 ];
 
 function typeFromText(norm: string): ComponentType | null {

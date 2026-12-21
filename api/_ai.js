@@ -22,7 +22,15 @@ export function geminiConfig() {
 export function aiConfig() {
   const apiKey = process.env.AI_FALLBACK_API_KEY || process.env.NVIDIA_API_KEY || process.env.SUBQ_API_KEY || '';
   const base = process.env.AI_FALLBACK_BASE_URL || 'https://integrate.api.nvidia.com/v1';
-  const model = process.env.AI_FALLBACK_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const model = process.env.AI_FALLBACK_MODEL || 'qwen/qwen4-35b-a3b';
+  return { apiKey, endpoint: endpointFor(base), model, base };
+}
+
+/** Segunda línea de respaldo (NVIDIA Qwen4 35B): texto y visión. */
+export function nvidiaVisionConfig() {
+  const apiKey = process.env.NVIDIA_API_KEY || process.env.AI_FALLBACK_API_KEY || '';
+  const base = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+  const model = process.env.NVIDIA_VISION_MODEL || 'qwen/qwen4-35b-a3b';
   return { apiKey, endpoint: endpointFor(base), model, base };
 }
 
@@ -151,6 +159,15 @@ export async function callChat(messages, opts = {}) {
     try {
       return await callGemini(messages, opts);
     } catch (geminiErr) {
+      // Respaldo 1: NVIDIA Qwen4 35B (texto y visión) — si Gemini falla.
+      const nv = nvidiaVisionConfig();
+      if (nv.apiKey) {
+        try {
+          return await callOpenAICompat(nv, messages, opts);
+        } catch {
+          // sigue al respaldo genérico
+        }
+      }
       const fallback = aiConfig();
       if (!fallback.apiKey) throw geminiErr;
       try {
@@ -158,6 +175,18 @@ export async function callChat(messages, opts = {}) {
       } catch {
         throw geminiErr;
       }
+    }
+  }
+  const nv = nvidiaVisionConfig();
+  if (nv.apiKey) {
+    try {
+      return await callOpenAICompat(nv, messages, opts);
+    } catch (nvErr) {
+      const fallback = aiConfig();
+      if (fallback.apiKey && fallback.model !== nv.model) {
+        try { return await callOpenAICompat(fallback, messages, opts); } catch { /* cae abajo */ }
+      }
+      throw nvErr;
     }
   }
   const fallback = aiConfig();

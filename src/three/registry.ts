@@ -4,6 +4,7 @@ import { buildersB } from './partsB';
 import { buildersC } from './partsC';
 import { buildersD } from './partsD';
 import type { ComponentType } from '../types';
+import { GLB_MODELS, buildGlbComponent } from './glbRegistry';
 
 export type BuilderFn = (id: string, label: string) => THREE.Group;
 
@@ -48,7 +49,7 @@ const LEG_SNAP: Record<string, { sx?: number; sz?: number }> = {
   generic: { sx: 1 / 1.2 },
 };
 
-export function buildComponent(type: ComponentType, id: string, label: string): THREE.Group {
+export function buildComponentProcedural(type: ComponentType, id: string, label: string): THREE.Group {
   const builder = BUILDERS[type] ?? genericBuilder;
   let group: THREE.Group;
   try {
@@ -60,4 +61,30 @@ export function buildComponent(type: ComponentType, id: string, label: string): 
   const snap = LEG_SNAP[type] ?? (builder === genericBuilder ? LEG_SNAP.generic : undefined);
   if (snap) group.scale.set(snap.sx ?? 1, 1, snap.sz ?? 1);
   return group;
+}
+
+/**
+ * Construye un componente: primero intenta el GLB generado (Electro3D) y si
+ * no carga o no tiene anclas de pin, cae al modelo procedural de siempre.
+ * Nunca lanza: la escena 3D siempre recibe un grupo válido.
+ */
+export async function buildComponent(
+  type: ComponentType,
+  id: string,
+  label: string,
+): Promise<THREE.Group> {
+  if (GLB_MODELS[type]) {
+    try {
+      const glb = await buildGlbComponent(type, id, label);
+      if (glb) return glb;
+    } catch {
+      // cae al procedural abajo
+    }
+  }
+  return buildComponentProcedural(type, id, label);
+}
+
+/** ¿Este tipo tiene GLB registrado? (para badges/etiquetas en la UI) */
+export function hasGlbModel(type: ComponentType): boolean {
+  return Boolean(GLB_MODELS[type]);
 }

@@ -346,6 +346,31 @@ select.textInput { appearance: none; }
 .app.bigText .calcName { font-size: 17px; }
 .app.bigText .stat strong { font-size: 36px; }
 
+/* ---------- móvil: pantalla completa del 3D + cable seleccionado ---------- */
+.mobileOnly { display: none; }
+@media (max-width: 1023px) {
+  .mobileOnly { display: grid; }
+  .sceneWrap.mobileFs {
+    position: fixed; inset: 0; z-index: 60; height: 100dvh; border-radius: 0; border: 0;
+  }
+  .selConnBadge {
+    left: 12px; right: 12px; bottom: 12px; flex-wrap: wrap; gap: 8px;
+    pointer-events: auto;
+  }
+  .selConnDel {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: #b91c1c; color: #fff; border: 0; border-radius: 999px;
+    padding: 6px 11px; font-size: 12.5px; font-weight: 800; cursor: pointer;
+    min-height: 34px;
+  }
+  .connRow select { font-size: 14px; }
+  .connRow { flex-wrap: wrap; }
+  .connRow select { flex: 1 1 38%; }
+  .chatBox { max-height: 46vh; }
+  .bubble { max-width: 94%; }
+  .bottomNav { padding: 6px; }
+}
+
 /* ---------- escritorio ---------- */
 @media (min-width: 1024px) {
   .app { padding-bottom: 40px; }

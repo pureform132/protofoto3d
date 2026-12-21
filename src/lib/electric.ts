@@ -4,7 +4,9 @@ export const COMPONENT_TYPES: ComponentType[] = [
   'resistor', 'led', 'diode', 'capacitor-electrolytic', 'capacitor-ceramic',
   'battery-9v', 'battery-aa', 'pushbutton', 'potentiometer', 'slide-switch',
   'arduino-uno', 'chip-dip', 'transistor', 'relay', 'buzzer',
-  'dc-motor', 'servo', 'ultrasonic', 'lcd1602', 'seven-segment', 'generic',
+  'dc-motor', 'servo', 'ultrasonic', 'lcd1602', 'seven-segment',
+  'ldr', 'rgb-led', 'mosfet-module', 'piezo-disc', 'ds18b20',
+  'protoboard', 'generic',
 ];
 
 export const COMPONENT_LABELS: Record<ComponentType, string> = {
@@ -28,6 +30,12 @@ export const COMPONENT_LABELS: Record<ComponentType, string> = {
   ultrasonic: 'Sensor ultrasónico',
   lcd1602: 'Pantalla LCD 16x2',
   'seven-segment': 'Display 7 segmentos',
+  ldr: 'Fotorresistencia (LDR)',
+  'rgb-led': 'LED RGB',
+  'mosfet-module': 'Módulo MOSFET',
+  'piezo-disc': 'Disco piezoeléctrico',
+  ds18b20: 'Sensor DS18B20',
+  protoboard: 'Protoboard',
   generic: 'Componente',
 };
 
@@ -36,7 +44,8 @@ export const COMPONENT_PREFIX: Record<ComponentType, string> = {
   'battery-9v': 'BAT', 'battery-aa': 'BAT', pushbutton: 'SW', potentiometer: 'RP',
   'slide-switch': 'SW', 'arduino-uno': 'U', 'chip-dip': 'U', transistor: 'Q', relay: 'RLY',
   buzzer: 'BZ', 'dc-motor': 'M', servo: 'SV', ultrasonic: 'US', lcd1602: 'DISP',
-  'seven-segment': 'DISP', generic: 'X',
+  'seven-segment': 'DISP', ldr: 'LDR', 'rgb-led': 'RGB', 'mosfet-module': 'MOS',
+  'piezo-disc': 'PZ', ds18b20: 'U', protoboard: 'PB', generic: 'X',
 };
 
 export function terminalsFor(type: ComponentType): string[] {
@@ -56,6 +65,12 @@ export function terminalsFor(type: ComponentType): string[] {
     case 'ultrasonic': return ['VCC', 'TRIG', 'ECHO', 'GND'];
     case 'lcd1602': return ['VCC', 'GND', 'SDA', 'SCL'];
     case 'seven-segment': return ['COM', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+    case 'ldr': return ['A', 'B'];
+    case 'rgb-led': return ['R', 'COM', 'G', 'B'];
+    case 'mosfet-module': return ['VIN', 'GND', 'PWM', 'OUT+', 'OUT-'];
+    case 'piezo-disc': return ['+', '-'];
+    case 'ds18b20': return ['VCC', 'GND', 'DATA'];
+    case 'protoboard': return [];
     default: return ['A', 'B'];
   }
 }
@@ -136,6 +151,13 @@ const TYPE_ALIASES: Record<string, ComponentType> = {
   ultrasonic: 'ultrasonic', ultrasonico: 'ultrasonic', hcsr04: 'ultrasonic',
   lcd: 'lcd1602', lcd1602: 'lcd1602', pantalla: 'lcd1602', display: 'lcd1602',
   seven_segment: 'seven-segment', '7segmentos': 'seven-segment', display7: 'seven-segment',
+  ldr: 'ldr', fotorresistencia: 'ldr', fotoresistencia: 'ldr', gl5506: 'ldr',
+  rgb: 'rgb-led', led_rgb: 'rgb-led', ledrgb: 'rgb-led',
+  mosfet: 'mosfet-module', modulo_mosfet: 'mosfet-module', irf520: 'mosfet-module',
+  piezo: 'piezo-disc', piezoelectrico: 'piezo-disc', buzzer_piezo: 'piezo-disc',
+  ds18b20: 'ds18b20', sensor_temperatura: 'ds18b20', sonda: 'ds18b20',
+  protoboard: 'protoboard', breadboard: 'protoboard', mb102: 'protoboard',
+  hc04: 'ultrasonic', sr04: 'ultrasonic', ne555: 'chip-dip',
 };
 
 export function normalizeType(raw: unknown): ComponentType {
@@ -182,6 +204,12 @@ export function defaultComponent(type: ComponentType, existing: CircuitComponent
     case 'battery-aa': return { ...base, value: '1.5V', volts: 1.5 };
     case 'arduino-uno': return { ...base, value: '5V', volts: 5 };
     case 'potentiometer': return { ...base, value: '10 kΩ', ohms: 10000 };
+    case 'ldr': return { ...base, value: 'LDR', ohms: 10000 };
+    case 'rgb-led': return { ...base, value: 'RGB', vf: 2 };
+    case 'mosfet-module': return { ...base, value: '5V', volts: 5 };
+    case 'piezo-disc': return { ...base, value: 'Piezo', ohms: 400 };
+    case 'ds18b20': return { ...base, value: 'DS18B20', volts: 5 };
+    case 'protoboard': return { ...base, value: '830 puntos' };
     case 'pushbutton': return { ...base, value: 'Pulsador' };
     case 'slide-switch': return { ...base, value: 'Encendido' };
     case 'buzzer': return { ...base, value: '5V', ohms: 100 };

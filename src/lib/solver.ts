@@ -53,6 +53,12 @@ function branchFor(c: CircuitComponent): Branch | null {
       return { compId: c.id, kind: 'R', a: ep('+'), b: ep('-'), ohms: c.ohms ?? 50 };
     case 'relay':
       return { compId: c.id, kind: 'R', a: ep('VCC'), b: ep('GND'), ohms: c.ohms ?? 400 };
+    case 'ldr':
+      return { compId: c.id, kind: 'R', a: ep('A'), b: ep('B'), ohms: c.ohms ?? parseOhms(c.value) ?? 10000 };
+    case 'rgb-led':
+      return { compId: c.id, kind: 'V', a: ep('R'), b: ep('COM'), volts: c.vf ?? 2, delivered: false };
+    case 'piezo-disc':
+      return { compId: c.id, kind: 'R', a: ep('+'), b: ep('-'), ohms: c.ohms ?? 400 };
     case 'generic': {
       // Fuente mal clasificada como genérica: si trae voltios, trátala como fuente entre sus 2 primeros terminales
       const txt = `${c.name} ${c.value}`.toLowerCase();

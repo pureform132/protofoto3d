@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CircuitComponent, CircuitSpec, ComponentResult } from '../types';
 import { computeJumpers, terminalWorld, type Placement } from '../lib/layout';
 import { terminalsFor } from '../lib/electric';
-import { buildComponent } from './registry';
+import { buildComponent, buildComponentProcedural } from './registry';
+import { loadJumperPrototype } from './glbRegistry';
 
 const WIRE_COLORS: Record<string, number> = {
   rojo: 0xef4444, red: 0xef4444, negro: 0x23272f, black: 0x23272f,
@@ -19,6 +20,7 @@ const ROW_LETTERS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
 interface Callbacks {
   onSelectComponent?: (id: string) => void;
+  onSelectConnection?: (id: string) => void;
 }
 
 export class BreadboardScene {
@@ -45,6 +47,9 @@ export class BreadboardScene {
   private frameDist = 33;
   // Animación de caída (tour "Armar conmigo"): la pieza baja a su agujero con rebote
   private dropAnim: { compId: string; group: THREE.Group; start: number; dur: number } | null = null;
+  // Generación de escena: evita que una carga GLB lenta pise una más nueva
+  private sceneGen = 0;
+  private jumperProto: { prototype: THREE.Group; scale: number } | null | undefined = undefined;
 
   constructor(private container: HTMLElement, private callbacks: Callbacks = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -174,7 +179,7 @@ export class BreadboardScene {
     this.dropAnim = { compId, group, start: this.clock.getElapsedTime(), dur: 0.85 };
   }
 
-  private resize() {
+  resize() {
     const w = this.container.clientWidth || 320;
     const h = this.container.clientHeight || 380;
     this.renderer.setSize(w, h, false);
@@ -197,7 +202,10 @@ export class BreadboardScene {
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object;
       while (obj) {
-        const id = (obj.userData as any)?.componentId as string | undefined;
+        const ud = obj.userData as any;
+        const connId = ud?.connectionId as string | undefined;
+        if (connId) { this.callbacks.onSelectConnection?.(connId); return; }
+        const id = ud?.componentId as string | undefined;
         if (id) { this.callbacks.onSelectComponent?.(id); return; }
         obj = obj.parent;
       }
@@ -380,6 +388,7 @@ export class BreadboardScene {
     highlightConnectionId?: string | null,
     results?: Record<string, ComponentResult>,
   ) {
+    const gen = ++this.sceneGen;
     this.disposeObject(this.dynamic);
     this.dynamic.clear();
     this.poweredMats = [];
@@ -389,11 +398,13 @@ export class BreadboardScene {
     this.compGroups.clear();
     this.wireMeshes.clear();
 
+    // Primero procedural (inmediato, sin red): cada pieza se reemplaza sola
+    // cuando su GLB termina de cargar, sin bloquear el primer pintado.
     for (const comp of spec.components) {
       const p = placed[comp.id];
       if (!p) continue;
       const label = `${comp.id}${comp.value ? ' · ' + comp.value : ''}`;
-      const group = buildComponent(comp.type, comp.id, label);
+      const group = buildComponentProcedural(comp.type, comp.id, label);
       group.position.set(p.x, 0, p.z);
       group.rotation.y = p.rotY;
       const isHighlighted = highlightComponentId === comp.id;
@@ -432,6 +443,41 @@ export class BreadboardScene {
       });
       this.dynamic.add(group);
       this.compGroups.set(comp.id, group);
+      // Reemplazo asíncrono por el GLB cuando termine de cargar (sin bloquear).
+      void buildComponent(comp.type, comp.id, label).then((glbGroup) => {
+        if (this.disposed || gen !== this.sceneGen) { this.disposeObject(glbGroup); return; }
+        const prev = this.compGroups.get(comp.id);
+        if (!prev || prev === group) {
+          // Solo reemplazar si el procedural sigue siendo el puesto (era fallback)
+          const isProcedural = prev === group && !glbGroup.userData?.isGlb;
+          if (isProcedural) {
+            const pos = prev.position.clone();
+            const rotY = prev.rotation.y;
+            const scale = prev.scale.clone();
+            this.dynamic.remove(prev);
+            this.disposeObject(prev);
+            glbGroup.position.copy(pos);
+            glbGroup.rotation.y = rotY;
+            if (glbGroup.scale.lengthSq() === 1) glbGroup.scale.copy(scale);
+            this.dynamic.add(glbGroup);
+            this.compGroups.set(comp.id, glbGroup);
+            // Reaplicar highlight/heat al GLB recién puesto
+            glbGroup.traverse((o) => {
+              const m = o as THREE.Mesh;
+              if (!m.isMesh) return;
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mm of mats) {
+                const std = mm as THREE.MeshStandardMaterial;
+                if (!('emissive' in std)) continue;
+                if (isHighlighted) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.85; }
+                else if (heatBase > 0) { std.emissive.setHex(0xff4400); std.emissiveIntensity = heatBase; }
+              }
+            });
+          }
+        } else {
+          this.disposeObject(glbGroup);
+        }
+      }).catch(() => { /* se queda el procedural */ });
 
       if (isPowered && (comp.type === 'led' || comp.type === 'seven-segment')) {
         const isLed = comp.type === 'led';
@@ -499,6 +545,50 @@ export class BreadboardScene {
       tube.userData = { connectionId: wire.id };
       this.dynamic.add(tube);
       this.wireMeshes.set(wire.id, tube);
+      // Reemplazo asíncrono por el GLB jumper cuando cargue (solo si el cable
+      // es rojo — el GLB entregado es rojo — o si no trae color asignado).
+      const isRedWire = colorKey === 'rojo' || colorKey === 'red' || !colorKey;
+      if (isRedWire && this.jumperProto !== null) {
+        void (async () => {
+          if (this.jumperProto === undefined) {
+            try { this.jumperProto = await loadJumperPrototype(); }
+            catch { this.jumperProto = null; }
+          }
+          const jp = this.jumperProto;
+          if (!jp || this.disposed || gen !== this.sceneGen) return;
+          const cur = this.wireMeshes.get(wire.id);
+          if (!cur || cur !== tube) return;
+          const g = jp.prototype.clone(true);
+          g.scale.setScalar(jp.scale);
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const len = Math.hypot(dx, dz) || 1;
+          g.position.set((a.x + b.x) / 2, Math.max(a.y, b.y, 0.55), (a.z + b.z) / 2);
+          g.rotation.y = -Math.atan2(dz, dx);
+          g.traverse((o) => {
+            (o as any).userData.connectionId = wire.id;
+            const m = o as THREE.Mesh;
+            if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+          });
+          g.userData = { connectionId: wire.id };
+          // El GLB mide ~3.9 de ancho; escalar al largo real del cable
+          const spanScale = Math.min(Math.max(len / 3.9, 0.6), 3.2);
+          g.scale.multiplyScalar(spanScale);
+          if (isHl) g.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mm of mats) {
+              const std = mm as THREE.MeshStandardMaterial;
+              if ('emissive' in std) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.9; }
+            }
+          });
+          this.dynamic.remove(tube);
+          tube.geometry.dispose();
+          (tube.material as THREE.Material).dispose();
+          this.dynamic.add(g);
+          this.wireMeshes.set(wire.id, g as unknown as THREE.Mesh);
+        })().catch(() => { /* se queda el tubo procedural */ });
+      }
     });
 
     // Marcadores ámbar en el agujero exacto (pin del componente o extremos del jumper resaltado)

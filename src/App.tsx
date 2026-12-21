@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Box, Calculator, Camera, Check, ChevronRight, Copy, Cpu, Download,
   ImagePlus, Info, Lightbulb, MessageCircle, Play, Plus, RefreshCw, RotateCw, Send, Sparkles, Square,
-  Trash2, X, Zap,
+  Trash2, X, Zap, Maximize2, Minimize2,
 } from 'lucide-react';
 import type { CircuitComponent, CircuitSpec, ComponentType, SolveResult } from './types';
 import {
@@ -21,6 +21,7 @@ type SceneHandle = {
   resetView: () => void;
   dispose: () => void;
   dropComponent?: (id: string) => void;
+  resize?: () => void;
 };
 
 interface ChatMsg { role: 'user' | 'assistant'; text: string }
@@ -165,6 +166,13 @@ export default function App() {
   const sceneWrapRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const [mobileFs, setMobileFs] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => sceneRef.current?.resize?.();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const placed: Placement = useMemo(() => layoutCircuit(spec), [spec]);
   const steps = useMemo(() => makeSteps(spec, placed), [spec, placed]);
@@ -200,6 +208,7 @@ export default function App() {
         try {
           const created = new BreadboardScene(sceneWrapRef.current, {
             onSelectComponent: (id) => { setSelectedComp(id); setSelectedConn(null); },
+            onSelectConnection: (id) => { setSelectedConn(id); setSelectedComp(null); },
           }) as unknown as SceneHandle;
           scene = created;
           sceneRef.current = created;
@@ -376,12 +385,19 @@ export default function App() {
   }
 
   function deleteComp(id: string) {
+    pushHistory(spec);
     setSpec((s) => ({
       ...s,
       components: s.components.filter((c) => c.id !== id),
       connections: s.connections.filter((w) => parseEndpoint(w.from).compId !== id && parseEndpoint(w.to).compId !== id),
     }));
     if (selectedComp === id) setSelectedComp(null);
+  }
+
+  function deleteConnection(id: string) {
+    pushHistory(spec);
+    setSpec((s) => ({ ...s, connections: s.connections.filter((x) => x.id !== id) }));
+    if (selectedConn === id) setSelectedConn(null);
   }
 
   function addComponent() {
@@ -458,8 +474,14 @@ export default function App() {
         setChat((m) => [...m, { role: 'assistant', text: String(data.answer) }]);
       }
     } catch {
-      // 3) Respaldo local: responde con solver o texto guiado, sin inventar.
-      setChat((m) => [...m, { role: 'assistant', text: localAnswer(q, spec, solve) }]);
+      // 3) Respaldo local reforzado: reintenta el parser (por si la IA no
+      // interpretó un comando claro) y si no, responde con el solver.
+      const retry = parseLocalCommand(q, spec);
+      if (retry) {
+        applyEditResult(retry, q);
+      } else {
+        setChat((m) => [...m, { role: 'assistant', text: localAnswer(q, spec, solve) }]);
+      }
     } finally {
       setChatBusy(false);
     }
@@ -651,10 +673,13 @@ export default function App() {
               <button type="button" className="iconBtn" onClick={() => sceneRef.current?.resetView()} aria-label="Reiniciar vista">
                 <RefreshCw size={18} />
               </button>
+              <button type="button" className={`iconBtn mobileOnly ${mobileFs ? 'active' : ''}`} onClick={() => setMobileFs((v) => !v)} aria-label={mobileFs ? 'Salir de pantalla completa' : 'Pantalla completa'}>
+                {mobileFs ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
             </div>
           </div>
 
-          <div className="sceneWrap" ref={sceneWrapRef}>
+          <div className={`sceneWrap${mobileFs ? ' mobileFs' : ''}`} ref={sceneWrapRef}>
             {sceneError && <div className="sceneFallback">No se pudo iniciar el 3D en este dispositivo: {sceneError}<br />Los cálculos y pasos siguen funcionando abajo.</div>}
             {poweredIds.size > 0 && (
               <div className="poweredBadge"><span className="ledDot" /> LED encendido</div>
@@ -665,6 +690,18 @@ export default function App() {
                 {solve.results[selectedComp]?.calculable
                   ? ` · ${formatVolts(solve.results[selectedComp].voltage)} · ${formatCurrent(solve.results[selectedComp].current)}`
                   : ''}
+              </div>
+            )}
+            {selectedConn && (
+              <div className="selBadge selConnBadge">
+                {(() => {
+                  const w = spec.connections.find((x) => x.id === selectedConn);
+                  return w ? `${w.id}: ${endpointLabel(spec, w.from)} ↔ ${endpointLabel(spec, w.to)}` : selectedConn;
+                })()}
+                <button type="button" className="selConnDel" aria-label="Borrar este cable"
+                  onClick={(e) => { e.stopPropagation(); deleteConnection(selectedConn); }}>
+                  <Trash2 size={14} /> Borrar cable
+                </button>
               </div>
             )}
           </div>
@@ -772,7 +809,7 @@ export default function App() {
                   {terms.map((t) => <option key={t} value={t}>{endpointLabel(spec, t)}</option>)}
                 </select>
                 <button type="button" className="miniBtn danger" aria-label="Borrar cable"
-                  onClick={(e) => { e.stopPropagation(); setSpec((s) => ({ ...s, connections: s.connections.filter((x) => x.id !== w.id) })); }}>
+                  onClick={(e) => { e.stopPropagation(); deleteConnection(w.id); }}>
                   <Trash2 size={15} />
                 </button>
               </div>
@@ -922,12 +959,17 @@ export default function App() {
           </div>
 
           <div className="rowGap" style={{ marginTop: 8 }}>
-            <button type="button" className="btnGhost small" onClick={undoSpec} disabled={!history.length}>
+            <button type="button" className="btnGhost small" onClick={undoSpec} disabled={!history.length} aria-label="Volver antes del último cambio">
               ↩ Deshacer
             </button>
-            <button type="button" className="btnGhost small" onClick={redoSpec} disabled={!future.length}>
+            <button type="button" className="btnGhost small" onClick={redoSpec} disabled={!future.length} aria-label="Repetir el cambio deshecho">
               Rehacer ↪
             </button>
+            {selectedConn && (
+              <button type="button" className="btnGhost small danger" onClick={() => deleteConnection(selectedConn)}>
+                <Trash2 size={14} /> Borrar cable {selectedConn}
+              </button>
+            )}
           </div>
 
           <form className="chatForm" onSubmit={(e) => { e.preventDefault(); void askQuestion(chatInput); }}>

@@ -159,6 +159,33 @@ const DEFS: Record<string, CompDef> = {
     center: { x: 0, z: 0.8 },
   },
   'seven-segment': { legs: sevenSegLegs, half: { x: 4.4, z: 1.9 } },
+  ldr: { legs: [{ t: 'A', dx: -1, dz: 0 }, { t: 'B', dx: 1, dz: 0 }], half: { x: 1.1, z: 1.1 } },
+  'rgb-led': {
+    legs: [
+      { t: 'R', dx: -1.5, dz: 0 }, { t: 'COM', dx: -0.5, dz: 0 },
+      { t: 'G', dx: 0.5, dz: 0 }, { t: 'B', dx: 1.5, dz: 0 },
+    ],
+    half: { x: 1.6, z: 1.1 },
+  },
+  'mosfet-module': {
+    legs: [
+      { t: 'VIN', dx: -3, dz: 2 }, { t: 'GND', dx: -1, dz: 2 }, { t: 'PWM', dx: 1, dz: 2 },
+      { t: 'OUT+', dx: -2, dz: -2.5 }, { t: 'OUT-', dx: 0, dz: -2.5 },
+    ],
+    half: { x: 3.2, z: 2.6 },
+  },
+  'piezo-disc': {
+    legs: [{ t: '+', dx: -2, dz: 0 }, { t: '-', dx: 2, dz: 0 }],
+    half: { x: 2.7, z: 2.7 },
+  },
+  ds18b20: {
+    legs: [
+      { t: 'VCC', dx: -1, dz: 1.5 }, { t: 'GND', dx: 0, dz: 1.5 }, { t: 'DATA', dx: 1, dz: 1.5 },
+    ],
+    half: { x: 3.4, z: 1 },
+    center: { x: -1, z: 0 },
+  },
+  protoboard: { legs: [], half: { x: 16, z: 9 }, virtual: true },
   generic: { legs: [{ t: 'A', dx: -1, dz: 0 }, { t: 'B', dx: 1, dz: 0 }], half: { x: 1.6, z: 1.2 } },
 };
 
@@ -179,7 +206,8 @@ const PRIORITY: Record<string, number> = {
   'chip-dip': 1, transistor: 1, relay: 1,
   pushbutton: 2, 'slide-switch': 2, potentiometer: 2,
   resistor: 3, diode: 3, 'capacitor-electrolytic': 3, 'capacitor-ceramic': 3, buzzer: 3,
-  'seven-segment': 4, lcd1602: 4, ultrasonic: 4, servo: 4, 'dc-motor': 4, led: 4, generic: 5,
+  'seven-segment': 4, lcd1602: 4, ultrasonic: 4, servo: 4, 'dc-motor': 4, led: 4,
+  'rgb-led': 4, ldr: 4, 'piezo-disc': 4, ds18b20: 4, 'mosfet-module': 3, protoboard: 6, generic: 5,
 };
 
 function buildAdjacency(spec: CircuitSpec): Map<string, string[]> {

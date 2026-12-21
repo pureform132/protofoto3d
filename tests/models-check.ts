@@ -10,14 +10,15 @@ const ctxStub: any = new Proxy(function () {}, {
 };
 
 const THREE = await import('three');
-const { BUILDERS, buildComponent } = await import('../src/three/registry');
+const { BUILDERS, buildComponentProcedural, hasGlbModel } = await import('../src/three/registry');
+const { GLB_MODELS, loadGlbModel } = await import('../src/three/glbRegistry').catch(() => ({ GLB_MODELS: {}, loadGlbModel: async () => null }));
 
 const types = Object.keys(BUILDERS).sort();
 console.log('builders:', types.length);
 
 for (const type of types) {
   try {
-    const g = buildComponent(type as any, 'X1', 'X1 · test');
+    const g = buildComponentProcedural(type as any, 'X1', 'X1 · test');
     g.updateMatrixWorld(true);
     let meshes = 0;
     const box = new THREE.Box3();
@@ -48,8 +49,9 @@ for (const type of types) {
           ([lx, lz]) => Math.abs(lx - x0 - Math.round(lx - x0)) > 0.22 || Math.abs(lz - z0 - Math.round(lz - z0)) > 0.22,
         );
       })();
+    const glbTag = hasGlbModel(type as any) ? 'GLB' : '---';
     console.log(
-      `${type.padEnd(24)} meshes=${String(meshes).padStart(3)} size=${size.x.toFixed(1)}x${size.y.toFixed(1)}x${size.z.toFixed(1)} minY=${box.min.y.toFixed(2)} ${offGrid ? 'OFF-GRID!' : 'OK-REJILLA'} patas=[${uniqLegs.join(' ')}]`,
+      `${type.padEnd(24)} meshes=${String(meshes).padStart(3)} size=${size.x.toFixed(1)}x${size.y.toFixed(1)}x${size.z.toFixed(1)} minY=${box.min.y.toFixed(2)} ${offGrid ? 'OFF-GRID!' : 'OK-REJILLA'} [${glbTag}] patas=[${uniqLegs.join(' ')}]`,
     );
   } catch (e: any) {
     console.log(`${type} ERROR: ${String(e?.message || e).slice(0, 160)}`);
