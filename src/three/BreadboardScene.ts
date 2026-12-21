@@ -61,7 +61,7 @@ export class BreadboardScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.display = 'block';
@@ -72,7 +72,7 @@ export class BreadboardScene {
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environment = this.envTexture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.32;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
@@ -88,9 +88,9 @@ export class BreadboardScene {
     this.controls.autoRotateSpeed = 1.1;
     this.controls.target.set(0, 0.4, 0);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x1b2740, 1.15);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x1b2740, 0.55);
     this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(0xffffff, 2.0);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.7);
     dir.position.set(14, 24, 10);
     dir.castShadow = true;
     dir.shadow.mapSize.set(2048, 2048);
@@ -98,7 +98,7 @@ export class BreadboardScene {
     dir.shadow.camera.top = 26; dir.shadow.camera.bottom = -26;
     dir.shadow.bias = -0.0004;
     this.scene.add(dir);
-    const fill = new THREE.PointLight(0x67e8f9, 12, 90);
+    const fill = new THREE.PointLight(0x67e8f9, 5, 90);
     fill.position.set(-16, 10, -12);
     this.scene.add(fill);
 
@@ -118,7 +118,7 @@ export class BreadboardScene {
     // Post-proceso: bloom sutil para LEDs, destellos y reflejos metálicos.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.5, 0.88);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.45, 1.0);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -202,7 +202,7 @@ export class BreadboardScene {
     const h = this.container.clientHeight || 380;
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    if (this.bloomPass) this.bloomPass.strength = w < 640 ? 0.3 : 0.42;
+    if (this.bloomPass) this.bloomPass.strength = w < 640 ? 0.24 : 0.32;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
