@@ -447,34 +447,35 @@ export class BreadboardScene {
       void buildComponent(comp.type, comp.id, label).then((glbGroup) => {
         if (this.disposed || gen !== this.sceneGen) { this.disposeObject(glbGroup); return; }
         const prev = this.compGroups.get(comp.id);
-        if (!prev || prev === group) {
-          // Solo reemplazar si el procedural sigue siendo el puesto (era fallback)
-          const isProcedural = prev === group && !glbGroup.userData?.isGlb;
-          if (isProcedural) {
-            const pos = prev.position.clone();
-            const rotY = prev.rotation.y;
-            const scale = prev.scale.clone();
-            this.dynamic.remove(prev);
-            this.disposeObject(prev);
-            glbGroup.position.copy(pos);
-            glbGroup.rotation.y = rotY;
-            if (glbGroup.scale.lengthSq() === 1) glbGroup.scale.copy(scale);
-            this.dynamic.add(glbGroup);
-            this.compGroups.set(comp.id, glbGroup);
-            // Reaplicar highlight/heat al GLB recién puesto
-            glbGroup.traverse((o) => {
-              const m = o as THREE.Mesh;
-              if (!m.isMesh) return;
-              const mats = Array.isArray(m.material) ? m.material : [m.material];
-              for (const mm of mats) {
-                const std = mm as THREE.MeshStandardMaterial;
-                if (!('emissive' in std)) continue;
-                if (isHighlighted) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.85; }
-                else if (heatBase > 0) { std.emissive.setHex(0xff4400); std.emissiveIntensity = heatBase; }
-              }
-            });
-          }
+        const isGlb = Boolean((glbGroup.userData as any)?.isGlb);
+        if (prev === group && isGlb) {
+          // El procedural sigue montado y el GLB cargó: lo reemplazamos
+          // conservando posición/rotación/escala.
+          const pos = prev.position.clone();
+          const rotY = prev.rotation.y;
+          const scale = prev.scale.clone();
+          this.dynamic.remove(prev);
+          this.disposeObject(prev);
+          glbGroup.position.copy(pos);
+          glbGroup.rotation.y = rotY;
+          if (glbGroup.scale.lengthSq() === 1) glbGroup.scale.copy(scale);
+          this.dynamic.add(glbGroup);
+          this.compGroups.set(comp.id, glbGroup);
+          // Reaplicar highlight/heat al GLB recién puesto
+          glbGroup.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mm of mats) {
+              const std = mm as THREE.MeshStandardMaterial;
+              if (!('emissive' in std)) continue;
+              if (isHighlighted) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.85; }
+              else if (heatBase > 0) { std.emissive.setHex(0xff4400); std.emissiveIntensity = heatBase; }
+            }
+          });
         } else {
+          // Componente ya reemplazado/eliminado, o el GLB no estaba disponible:
+          // el grupo nuevo no se usa y se libera para no fugarse.
           this.disposeObject(glbGroup);
         }
       }).catch(() => { /* se queda el procedural */ });
