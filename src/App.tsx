@@ -13,6 +13,8 @@ import {
 import { solveCircuit } from './lib/solver';
 import { layoutCircuit, makeSteps, type Placement } from './lib/layout';
 import { demoCircuit } from './lib/demo';
+import { applyCircuitActions, type AppliedActionResult } from './lib/circuitActions';
+import { parseLocalCommand } from './lib/localCommands';
 type SceneHandle = {
   setScene: (...args: any[]) => void;
   setAutoRotate: (v: boolean) => void;
@@ -151,11 +153,13 @@ export default function App() {
   const [sceneError, setSceneError] = useState<string | null>(null);
   const [addType, setAddType] = useState<ComponentType>('resistor');
   const [chat, setChat] = useState<ChatMsg[]>([
-    { role: 'assistant', text: '¡Hola! Soy tu circuito. Estoy viendo el ejemplo de un LED con pulsador. Pregúntame “qué pasa si cambio R1 a 1 kΩ”, “¿está protegido el LED?” o sube tu foto y lo armamos.' },
+    { role: 'assistant', text: '¡Hola! Soy tu circuito. Estoy viendo el ejemplo de un LED con pulsador. Pídeme un cambio —“agrega un LED verde”, “quita R1”, “cambia el LED a azul”— o pregúntame “¿qué pasa si cambio R1 a 1 kΩ?” y recalculo todo al instante.' },
   ]);
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [history, setHistory] = useState<CircuitSpec[]>([]);
+  const [future, setFuture] = useState<CircuitSpec[]>([]);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const sceneWrapRef = useRef<HTMLDivElement>(null);
@@ -281,6 +285,8 @@ export default function App() {
       }
       const normalized = normalizeCircuit(data.circuit ?? data);
       if (!normalized.components.length) throw new Error('La IA no detectó componentes. Toma la foto más de frente y con buena luz.');
+      setHistory([]);
+      setFuture([]);
       setSpec(normalized);
       setDoneSteps({});
       setSelectedComp(normalized.components[0]?.id ?? null);
@@ -303,6 +309,8 @@ export default function App() {
   }
 
   function loadDemo() {
+    setHistory([]);
+    setFuture([]);
     setSpec(clone(demoCircuit));
     setDoneSteps({});
     setSelectedComp('D1');
@@ -310,6 +318,52 @@ export default function App() {
     setError(null);
     setChat([{ role: 'assistant', text: 'Cargué el ejemplo: Arduino 5V → pulsador → resistencia 220 Ω → LED → tierra. Prueba el “qué pasa si…” con R1.' }]);
     window.setTimeout(() => go('vista3d'), 80);
+  }
+
+  function pushHistory(prev: CircuitSpec) {
+    setHistory((h) => [...h.slice(-29), clone(prev)]);
+    setFuture([]);
+  }
+
+  function undoSpec() {
+    if (!history.length) return;
+    const prev = history[history.length - 1];
+    setFuture([clone(spec), ...future].slice(0, 30));
+    setHistory(history.slice(0, -1));
+    setSpec(clone(prev));
+    setSelectedComp(null);
+    setSelectedConn(null);
+  }
+
+  function redoSpec() {
+    if (!future.length) return;
+    const [next, ...rest] = future;
+    setHistory([...history.slice(-29), clone(spec)]);
+    setFuture(rest);
+    setSpec(clone(next));
+    setSelectedComp(null);
+    setSelectedConn(null);
+  }
+
+  function applyEditResult(next: AppliedActionResult, userText: string) {
+    pushHistory(spec);
+    setSpec(next.spec);
+    setDoneSteps({});
+    if (next.focusId) { setSelectedComp(next.focusId); setSelectedConn(null); }
+    if (next.focusConnId) { setSelectedConn(next.focusConnId); setSelectedComp(null); }
+    const s2 = solveCircuit(next.spec);
+    const main = s2.ok
+      ? `Nuevo cálculo: corriente total ${s2.totalCurrent !== null ? formatCurrent(s2.totalCurrent) : '—'}${s2.equivalentOhms ? ` · Req ${formatOhms(s2.equivalentOhms)}` : ''}${s2.totalPower !== null ? ` · potencia ${formatPower(s2.totalPower)}` : ''}.`
+      : 'El circuito quedó sin cálculo todavía: revisa fuente y cables abajo.';
+    const lines = [
+      `Listo: ${next.applied.join('. ')}.`,
+      main,
+      ...(next.skipped.length ? next.skipped : []),
+      ...(s2.warnings[0] ? [`⚠️ ${s2.warnings[0]}`] : []),
+      '¿Seguimos? Puedes pedirme otro cambio o una pregunta.',
+    ];
+    setChat((m) => [...m, { role: 'assistant', text: lines.join('\n') }]);
+    void userText;
   }
 
   function updateComp(id: string, patch: Partial<CircuitComponent>) {
@@ -354,9 +408,18 @@ export default function App() {
     setChat((m) => [...m, { role: 'user', text: q }]);
     setChatInput('');
 
+    // 1) Parser local instantáneo (sin IA): agrega/quita/cambia/conecta.
+    const local = parseLocalCommand(q, spec);
+    if (local) {
+      applyEditResult(local, q);
+      return;
+    }
+
     const whatIf = tryWhatIf(q, spec);
     if (whatIf) {
+      pushHistory(spec);
       setSpec(whatIf.spec);
+      setDoneSteps({});
       setChat((m) => [...m, { role: 'assistant', text: whatIf.msg }]);
       return;
     }
@@ -370,8 +433,32 @@ export default function App() {
       });
       const data: any = await res.json().catch(() => ({}));
       if (!res.ok || !data?.answer) throw new Error('sin IA');
-      setChat((m) => [...m, { role: 'assistant', text: String(data.answer) }]);
+      // 2) La IA puede proponer acciones; el cliente las valida y aplica.
+      const actions = Array.isArray(data.actions) ? data.actions : [];
+      const applied = actions.length ? applyCircuitActions(spec, actions) : null;
+      if (applied) {
+        pushHistory(spec);
+        setSpec(applied.spec);
+        setDoneSteps({});
+        if (applied.focusId) { setSelectedComp(applied.focusId); setSelectedConn(null); }
+        if (applied.focusConnId) { setSelectedConn(applied.focusConnId); setSelectedComp(null); }
+        const s2 = solveCircuit(applied.spec);
+        const main = s2.ok
+          ? `Nuevo cálculo: corriente total ${s2.totalCurrent !== null ? formatCurrent(s2.totalCurrent) : '—'}${s2.equivalentOhms ? ` · Req ${formatOhms(s2.equivalentOhms)}` : ''}${s2.totalPower !== null ? ` · potencia ${formatPower(s2.totalPower)}` : ''}.`
+          : 'El circuito quedó sin cálculo todavía: revisa fuente y cables abajo.';
+        const extra = [
+          ...(applied.skipped.length ? applied.skipped : []),
+          ...(s2.warnings[0] ? [`⚠️ ${s2.warnings[0]}`] : []),
+        ];
+        setChat((m) => [...m, {
+          role: 'assistant',
+          text: `${String(data.answer).trim()}\n\nHecho: ${applied.applied.join('. ')}.\n${main}${extra.length ? `\n${extra.join('\n')}` : ''}`,
+        }]);
+      } else {
+        setChat((m) => [...m, { role: 'assistant', text: String(data.answer) }]);
+      }
     } catch {
+      // 3) Respaldo local: responde con solver o texto guiado, sin inventar.
       setChat((m) => [...m, { role: 'assistant', text: localAnswer(q, spec, solve) }]);
     } finally {
       setChatBusy(false);
@@ -428,6 +515,7 @@ export default function App() {
 
   const firstResistor = spec.components.find((c) => c.type === 'resistor' || c.type === 'potentiometer');
   const quickQuestions = [
+    'Agrega un LED verde en paralelo',
     firstResistor ? `¿Qué pasa si cambio ${firstResistor.id} a 1 kΩ?` : '¿Qué pasa si cambio la fuente a 9V?',
     '¿Cuál componente consume más potencia?',
     '¿Está protegido el LED?',
@@ -833,19 +921,28 @@ export default function App() {
             <div ref={chatEndRef} />
           </div>
 
+          <div className="rowGap" style={{ marginTop: 8 }}>
+            <button type="button" className="btnGhost small" onClick={undoSpec} disabled={!history.length}>
+              ↩ Deshacer
+            </button>
+            <button type="button" className="btnGhost small" onClick={redoSpec} disabled={!future.length}>
+              Rehacer ↪
+            </button>
+          </div>
+
           <form className="chatForm" onSubmit={(e) => { e.preventDefault(); void askQuestion(chatInput); }}>
             <input
               className="textInput"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Ej.: ¿qué pasa si cambio R1 a 1 kΩ?"
-              aria-label="Pregunta sobre el circuito"
+              placeholder="Ej.: agrega un LED verde · cambia R1 a 470 Ω"
+              aria-label="Pregunta o cambio del circuito"
             />
             <button type="submit" className="sendBtn" disabled={chatBusy || !chatInput.trim()} aria-label="Enviar pregunta">
               <Send size={18} />
             </button>
           </form>
-          <p className="hintLine"><Calculator size={13} /> Prueba: “cambia la fuente a 9V”, “¿cuánto consume D1?” o “explica la ley de Ohm aquí”.</p>
+          <p className="hintLine"><Calculator size={13} /> Prueba: “agrega un LED azul”, “quita el pulsador”, “cambia la fuente a 9V” o “¿cuánto consume D1?”.</p>
         </section>
       </main>
 
