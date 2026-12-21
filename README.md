@@ -21,10 +21,9 @@ Sin clave de IA configurada, la app funciona en modo ejemplo/manual (3D y solver
 - Framework: Vite. Build: `npm run build`. Output: `dist`.
 - Funciones de servidor en `/api` (`analyze.js`, `chat.js`).
 - Variables de entorno (Settings → Environment Variables), **nunca en el código**:
-  - `AI_API_KEY` — clave NVIDIA (sirve también `NVIDIA_API_KEY`)
-  - `AI_BASE_URL` — `https://integrate.api.nvidia.com/v1`
-  - `AI_MODEL` — `qwen/qwen4-35b-a3b` (solo texto en el plan actual)
-  - `AI_FALLBACK_API_KEY` / `AI_FALLBACK_BASE_URL` / `AI_FALLBACK_MODEL` — respaldo de visión (SubQ Savant) usado automáticamente si NVIDIA no acepta la imagen
+  - `GEMINI_API_KEY` — clave de Google AI Studio (sirve también `AI_API_KEY`)
+  - `AI_MODEL` — `gemini-3.5-flash-lite` (visión verificada)
+  - `AI_FALLBACK_API_KEY` / `AI_FALLBACK_BASE_URL` / `AI_FALLBACK_MODEL` — respaldo automático si Gemini falla
 
 ## Nota de seguridad
 La clave vive solo como variable de entorno en Vercel. Si alguna vez la compartiste en un chat público, rota tu clave en el panel del proveedor.

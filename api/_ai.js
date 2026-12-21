@@ -1,9 +1,8 @@
 // Utilidades compartidas para las funciones de servidor (las claves viven SOLO aquí, en el servidor).
 //
-// Proveedor principal: NVIDIA NIM (OpenAI-compatible) — modelo qwen/qwen4-35b-a3b (solo texto).
-// La visión de ese despliegue devuelve 503 en NVIDIA, así que si una llamada lleva imagen
-// y NVIDIA falla, se reintenta automáticamente con el proveedor de respaldo configurado
-// por AI_FALLBACK_API_KEY / AI_FALLBACK_BASE_URL / AI_FALLBACK_MODEL (SubQ Savant).
+// Proveedor principal: Google Gemini (REST nativo) — modelo gemini-3.5-flash-lite con visión.
+// Solo si Gemini no está configurado o falla, se usa el respaldo OpenAI-compatible
+// configurado por AI_FALLBACK_* (NVIDIA/SubQ), sin filtrar claves en los logs.
 
 function trimSlash(u) {
   return String(u || '').replace(/\/+$/, '');
@@ -14,18 +13,16 @@ function endpointFor(base) {
   return b.endsWith('/chat/completions') ? b : `${b}/chat/completions`;
 }
 
-export function aiConfig() {
-  const apiKey = process.env.AI_API_KEY || process.env.NVIDIA_API_KEY || process.env.OPENAI_API_KEY || '';
-  const base = process.env.AI_BASE_URL || process.env.OPENAI_BASE_URL || 'https://integrate.api.nvidia.com/v1';
-  const model = process.env.AI_MODEL || process.env.OPENAI_MODEL || 'qwen/qwen4-35b-a3b';
-  return { apiKey, endpoint: endpointFor(base), model, base };
+export function geminiConfig() {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.AI_API_KEY || '';
+  const model = process.env.AI_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  return { apiKey, model };
 }
 
-export function aiFallbackConfig() {
-  const apiKey = process.env.AI_FALLBACK_API_KEY || process.env.SUBQ_API_KEY || '';
-  if (!apiKey) return null;
-  const base = process.env.AI_FALLBACK_BASE_URL || 'https://api.subq.ai/v1';
-  const model = process.env.AI_FALLBACK_MODEL || 'subq-savant-latest';
+export function aiConfig() {
+  const apiKey = process.env.AI_FALLBACK_API_KEY || process.env.NVIDIA_API_KEY || process.env.SUBQ_API_KEY || '';
+  const base = process.env.AI_FALLBACK_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+  const model = process.env.AI_FALLBACK_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
   return { apiKey, endpoint: endpointFor(base), model, base };
 }
 
@@ -41,15 +38,74 @@ export async function readJsonBody(req) {
   return JSON.parse(text);
 }
 
-function hasImage(messages) {
+function toGeminiContents(messages) {
+  const contents = [];
+  for (const m of messages ?? []) {
+    const role = m.role === 'assistant' ? 'model' : 'user';
+    const parts = [];
+    const pushText = (t) => { if (typeof t === 'string' && t) parts.push({ text: t }); };
+    if (typeof m.content === 'string') {
+      pushText(m.content);
+    } else if (Array.isArray(m.content)) {
+      for (const p of m.content) {
+        if (typeof p === 'string') { pushText(p); continue; }
+        if (p?.type === 'text' && p.text) pushText(p.text);
+        const url = p?.image_url?.url;
+        if (typeof url === 'string' && url.startsWith('data:image/')) {
+          const comma = url.indexOf(',');
+          const mimeType = url.slice(5, comma).split(';')[0] || 'image/jpeg';
+          parts.push({ inlineData: { mimeType, data: url.slice(comma + 1) } });
+        } else if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+          parts.push({ fileData: { mimeType: 'image/jpeg', fileUri: url } });
+        }
+      }
+    }
+    if (parts.length) contents.push({ role, parts });
+  }
+  return contents;
+}
+
+async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600 } = {}) {
+  const { apiKey, model } = geminiConfig();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return JSON.stringify(messages ?? '').includes('image_url') || JSON.stringify(messages ?? '').includes('image/');
-  } catch {
-    return false;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: toGeminiContents(messages),
+        generationConfig: {
+          maxOutputTokens: maxTokens,
+          temperature: 0.15,
+          responseMimeType: 'text/plain',
+        },
+      }),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      const err = new Error(`Gemini respondió ${res.status}`);
+      err.status = res.status;
+      err.detail = text.slice(0, 600);
+      throw err;
+    }
+    const json = JSON.parse(text);
+    const parts = json?.candidates?.[0]?.content?.parts ?? [];
+    const out = parts.map((p) => p.text || '').filter(Boolean).join('');
+    if (out) return out;
+    const blocked = json?.promptFeedback?.blockReason || json?.candidates?.[0]?.finishReason;
+    const err = new Error('Gemini no devolvió texto');
+    err.status = 502;
+    err.detail = String(blocked || 'sin contenido');
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-async function callProvider(cfg, messages, { timeoutMs = 58000, maxTokens = 1600 } = {}) {
+async function callOpenAICompat(cfg, messages, { timeoutMs = 58000, maxTokens = 1600 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -65,7 +121,6 @@ async function callProvider(cfg, messages, { timeoutMs = 58000, maxTokens = 1600
         model: cfg.model,
         messages,
         stream: false,
-        // SubQ Savant solo acepta temperature=1 (o omitirla); otros proveedores van mejor con 0.15.
         temperature: /savant|subq\.ai/i.test(`${cfg.model} ${cfg.endpoint}`) ? 1 : 0.15,
         max_tokens: maxTokens,
       }),
@@ -90,25 +145,28 @@ async function callProvider(cfg, messages, { timeoutMs = 58000, maxTokens = 1600
 }
 
 export async function callChat(messages, opts = {}) {
-  const primary = aiConfig();
-  if (!primary.apiKey) {
+  const gemini = geminiConfig();
+  const hasGemini = Boolean(gemini.apiKey);
+  if (hasGemini) {
+    try {
+      return await callGemini(messages, opts);
+    } catch (geminiErr) {
+      const fallback = aiConfig();
+      if (!fallback.apiKey) throw geminiErr;
+      try {
+        return await callOpenAICompat(fallback, messages, opts);
+      } catch {
+        throw geminiErr;
+      }
+    }
+  }
+  const fallback = aiConfig();
+  if (!fallback.apiKey) {
     const err = new Error('AI_NOT_CONFIGURED');
     err.code = 'AI_NOT_CONFIGURED';
     throw err;
   }
-  try {
-    return await callProvider(primary, messages, opts);
-  } catch (primaryErr) {
-    // Respaldo automático: imprescindible para visión (el Qwen de NVIDIA es solo texto)
-    const needsFallback = hasImage(messages) || primaryErr?.status === 503 || primaryErr?.status === 404 || primaryErr?.status === 410;
-    const fallback = needsFallback ? aiFallbackConfig() : null;
-    if (!fallback) throw primaryErr;
-    try {
-      return await callProvider(fallback, messages, opts);
-    } catch {
-      throw primaryErr;
-    }
-  }
+  return callOpenAICompat(fallback, messages, opts);
 }
 
 export function extractJson(text) {
