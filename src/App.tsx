@@ -164,6 +164,8 @@ export default function App() {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const sceneWrapRef = useRef<HTMLDivElement>(null);
+  // Evita que la página salte al chat en la primera pintura (solo al conversar).
+  const chatAutoScroll = useRef(false);
   const sceneRef = useRef<SceneHandle | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [mobileFs, setMobileFs] = useState(false);
@@ -229,7 +231,10 @@ export default function App() {
   }, [spec, placed, selectedComp, selectedConn, poweredKey]);
 
   useEffect(() => { sceneRef.current?.setAutoRotate(autoRotate); }, [autoRotate]);
-  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [chat, chatBusy]);
+  useEffect(() => {
+    if (!chatAutoScroll.current) { chatAutoScroll.current = true; return; }
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [chat, chatBusy]);
 
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
