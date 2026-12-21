@@ -1,6 +1,6 @@
 // Verifica el layout exacto: agujeros únicos, jumpers sin pisar patas, pasos con columna/fila.
 // Uso: bun run tests/layout-check.ts
-import { layoutCircuit, computeJumpers, makeSteps, holeLabel } from '../src/lib/layout';
+import { layoutCircuit, computeJumpers, makeSteps, holeLabel, legOffsetsFor, ROWS } from '../src/lib/layout';
 import { demoCircuit } from '../src/lib/demo';
 import { terminalsFor } from '../src/lib/electric';
 import type { CircuitSpec } from '../src/types';
@@ -41,16 +41,20 @@ function jumperCollisions(spec: CircuitSpec, placed: ReturnType<typeof layoutCir
   const jumpers = computeJumpers(spec, placed);
   const usedJumperHoles = new Set<string>();
   let collisions = 0;
+  const hits: string[] = [];
   for (const j of jumpers.values()) {
     if (j.internal) continue;
     for (const end of [j.from, j.to]) {
       if (!end.hole) continue;
       const k = `${end.hole.col}:${end.hole.row}`;
-      if (legKeys.has(k) || usedJumperHoles.has(k)) collisions++;
+      if (legKeys.has(k) || usedJumperHoles.has(k)) {
+        collisions++;
+        hits.push(`${j.id}→${k}${legKeys.has(k) ? '(pata)' : '(repetido)'}`);
+      }
       usedJumperHoles.add(k);
     }
   }
-  return { jumpers, collisions };
+  return { jumpers, collisions, hits };
 }
 
 // 1 · Demo: todas las patas en agujero, únicos, jumpers sin pisar
@@ -93,7 +97,7 @@ function jumperCollisions(spec: CircuitSpec, placed: ReturnType<typeof layoutCir
   check('demo: cuerpos sin solape', !overlap, overlap ? `solape ${overlap}` : rects.map((r) => `${r.id}[${r.x1.toFixed(1)}..${r.x2.toFixed(1)}|${r.z1.toFixed(1)}..${r.z2.toFixed(1)}]`).join(' '));
 }
 
-// 2 · Los 20 tipos a la vez en cadena: densidad máxima sin pisarse
+// 2 · Todos los tipos a la vez en cadena: densidad máxima sin pisarse
 {
   const defs: [string, string, string][] = [
     ['BAT1', 'battery-9v', '9V'], ['BAA1', 'battery-aa', '1.5V'], ['U1', 'arduino-uno', '5V'],
@@ -103,6 +107,8 @@ function jumperCollisions(spec: CircuitSpec, placed: ReturnType<typeof layoutCir
     ['Q1', 'transistor', 'PN2222'], ['RLY1', 'relay', '5V'], ['BZ1', 'buzzer', '5V'],
     ['M1', 'dc-motor', '5V'], ['SV1', 'servo', 'SG90'], ['US1', 'ultrasonic', 'HC-SR04'],
     ['DSP1', 'lcd1602', 'LCD'], ['DSP2', 'seven-segment', ''], ['X1', 'generic', ''],
+    ['LDR1', 'ldr', '10kΩ'], ['RGB1', 'rgb-led', 'RGB'], ['MOS1', 'mosfet-module', 'MOSFET'],
+    ['PZ1', 'piezo-disc', 'Piezo'], ['T1', 'ds18b20', 'DS18B20'],
   ];
   const components = defs.map(([id, type, value]) => ({
     id, type: type as never, name: id, value,
@@ -127,10 +133,44 @@ function jumperCollisions(spec: CircuitSpec, placed: ReturnType<typeof layoutCir
   );
   const virtuals = ['BAT1', 'BAA1'];
   const missingReal = missingAll.filter((m) => !virtuals.some((v) => m.startsWith(v + '.')));
-  check('20 tipos: patas en agujero', missingReal.length === 0, missingReal.length ? `faltan: ${missingReal.slice(0, 8).join(',')}` : `${keys.size} agujeros únicos`);
-  check('20 tipos: sin duplicados', dups === 0, `duplicados=${dups} (circuito: ${byId.size} componentes)`);
-  const { collisions } = jumperCollisions(spec, placed);
-  check('20 tipos: jumpers sin pisar patas', collisions === 0, `colisiones=${collisions}`);
+  check('todos: patas en agujero', missingReal.length === 0, missingReal.length ? `faltan: ${missingReal.slice(0, 8).join(',')}` : `${keys.size} agujeros únicos`);
+  check('todos: sin duplicados', dups === 0, `duplicados=${dups} (circuito: ${byId.size} componentes)`);
+  const { jumpers, collisions, hits } = jumperCollisions(spec, placed);
+  check('todos: jumpers sin pisar patas', collisions === 0, `colisiones=${collisions} jumpers=${jumpers.size} ${hits.slice(0, 10).join(' ')}`);
+
+  // Exactitud: el agujero asignado debe ser idéntico a origen + offset rotado.
+  let offGrid = 0;
+  const offDetail: string[] = [];
+  for (const c of components) {
+    const p = placed[c.id];
+    if (!p) { offGrid++; offDetail.push(`${c.id}: sin colocar`); continue; }
+    const rot = ((Math.round(p.rotY / (Math.PI / 2)) % 4) + 4) % 4 * 90;
+    for (const leg of legOffsetsFor(c.type)) {
+      if (!leg.t) continue;
+      const hole = p.legHoles[leg.t];
+      if (!hole) { offGrid++; offDetail.push(`${c.id}.${leg.t}: sin agujero`); continue; }
+      const [ox, oz] = rot === 90 ? [leg.dz, -leg.dx] : [leg.dx, leg.dz];
+      const ex = p.x + ox;
+      const ez = p.z + oz;
+      if (Math.abs(hole.col - 16 - ex) > 1e-6 || Math.abs(hole.z - ez) > 1e-6) {
+        offGrid++;
+        offDetail.push(`${c.id}.${leg.t}: agujero=(${hole.col - 16},${hole.z}) esperado=(${ex},${ez})`);
+      }
+    }
+  }
+  check('todos: pata = origen + offset exacto', offGrid === 0, offGrid ? offDetail.slice(0, 6).join(' | ') : `${components.length} componentes alineados`);
+
+  // Jumpers: cada extremo con agujero debe ser un agujero real de la rejilla.
+  const rowZ = new Map(ROWS.map((r) => [r.id, r.z]));
+  let badJump = 0;
+  for (const j of jumpers.values()) {
+    for (const end of [j.from, j.to]) {
+      if (!end.hole) continue;
+      if (end.hole.col < 1 || end.hole.col > 31 || rowZ.get(end.hole.row) !== end.hole.z) badJump++;
+      if (Math.abs(end.x - (end.hole.col - 16)) > 1e-6 || Math.abs(end.z - end.hole.z) > 1e-6) badJump++;
+    }
+  }
+  check('todos: extremos de jumper en agujero exacto', badJump === 0, `desalineados=${badJump}`);
 }
 
 console.log(`\nTOTAL: fails=${fails}`);

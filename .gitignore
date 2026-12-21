@@ -7,3 +7,6 @@ dist
 .impeccable/mocks/
 # Copia local de los GLB de Electro3D (la buena vive en public/models/)
 imports/
+
+.vercel
+.env*

@@ -29,6 +29,8 @@ export interface PlacedComponent {
   legHoles: Record<string, LegHole>;
   /** Agujeros ocupados por patas extra del modelo que no son terminales eléctricas (ej. patas traseras). */
   extraHoles: LegHole[];
+  /** Rectángulo del cuerpo en el plano de la protoboard (para no meter cables debajo). */
+  rect?: { x1: number; x2: number; z1: number; z2: number };
 }
 
 export type Placement = Record<string, PlacedComponent>;
@@ -170,7 +172,7 @@ const DEFS: Record<string, CompDef> = {
   'mosfet-module': {
     legs: [
       { t: 'VIN', dx: -3, dz: 2 }, { t: 'GND', dx: -1, dz: 2 }, { t: 'PWM', dx: 1, dz: 2 },
-      { t: 'OUT+', dx: -2, dz: -2.5 }, { t: 'OUT-', dx: 0, dz: -2.5 },
+      { t: 'OUT+', dx: -2, dz: -2 }, { t: 'OUT-', dx: 0, dz: -2 },
     ],
     half: { x: 3.2, z: 2.6 },
   },
@@ -182,14 +184,22 @@ const DEFS: Record<string, CompDef> = {
     legs: [
       { t: 'VCC', dx: -1, dz: 1.5 }, { t: 'GND', dx: 0, dz: 1.5 }, { t: 'DATA', dx: 1, dz: 1.5 },
     ],
-    half: { x: 3.4, z: 1 },
-    center: { x: -1, z: 0 },
+    half: { x: 1.6, z: 1.2 },
   },
   protoboard: { legs: [], half: { x: 16, z: 9 }, virtual: true },
   generic: { legs: [{ t: 'A', dx: -1, dz: 0 }, { t: 'B', dx: 1, dz: 0 }], half: { x: 1.6, z: 1.2 } },
 };
 
 const defFor = (type: string): CompDef => DEFS[type] ?? DEFS.generic;
+
+/** Offsets (dx,dz) de todas las patas físicas de un tipo; el modelo 3D debe coincidir exacto. */
+export function legOffsetsFor(type: string): { t?: string; dx: number; dz: number }[] {
+  const def = defFor(type);
+  return [
+    ...def.legs.map((l) => ({ t: l.t, dx: l.dx, dz: l.dz })),
+    ...(def.extraLegs ?? []).map((l) => ({ dx: l.dx, dz: l.dz })),
+  ];
+}
 
 const rotOff = (dx: number, dz: number, rot: number): [number, number] =>
   rot === 90 ? [dz, -dx] : [dx, dz];
@@ -411,9 +421,10 @@ export function layoutCircuit(spec: CircuitSpec): Placement {
       id,
       x: best.originX,
       z: best.originZ,
-      rotY: (best.rot * Math.PI) / 2,
+      rotY: (best.rot * Math.PI) / 180,
       legHoles: best.legHoles,
       extraHoles: best.extraHoles,
+      rect: best.rect,
     };
     for (const h of [...Object.values(best.legHoles), ...best.extraHoles]) occupied.add(`${h.col}:${h.row}`);
     rects.push(best.rect);
@@ -473,7 +484,7 @@ export interface JumperInfo {
   internal: boolean;
 }
 
-function freeHoleNear(net: string, ref: LegHole, occupied: Set<string>): LegHole | null {
+function freeHoleNear(net: string, ref: LegHole, occupied: Set<string>, rects: Rect[]): LegHole | null {
   const candidates: LegHole[] = [];
   for (let col = 1; col <= 31; col++) {
     for (const row of ROWS) {
@@ -484,7 +495,12 @@ function freeHoleNear(net: string, ref: LegHole, occupied: Set<string>): LegHole
     (a, b) =>
       Math.abs(a.col - ref.col) * 2 + Math.abs(a.z - ref.z) - (Math.abs(b.col - ref.col) * 2 + Math.abs(b.z - ref.z)),
   );
-  const found = candidates.find((h) => !occupied.has(`${h.col}:${h.row}`)) ?? null;
+  const found =
+    candidates.find(
+      (h) =>
+        !occupied.has(`${h.col}:${h.row}`) &&
+        !rects.some((r) => pointInRect(h.col - 16, h.z, r, 0.05)),
+    ) ?? null;
   if (found) occupied.add(`${found.col}:${found.row}`);
   return found;
 }
@@ -497,9 +513,16 @@ export function computeJumpers(spec: CircuitSpec, placed: Placement): Map<string
     }
   }
   const out = new Map<string, JumperInfo>();
+  const rects = Object.values(placed)
+    .map((p) => p.rect)
+    .filter((r): r is Rect => Boolean(r));
 
   const holeEnd = (h: LegHole): JumperEnd => ({
-    x: h.col - 16, y: 0.25, z: h.z, hole: h, label: holeLabel(h.col, h.row),
+    x: h.col - 16, y: 0.1, z: h.z, hole: h, label: holeLabel(h.col, h.row),
+  });
+  // Red llena: el cable se conecta directo a la pata, nunca a un agujero ajeno.
+  const legEnd = (h: LegHole, ep: string): JumperEnd => ({
+    ...holeEnd(h), hole: null, label: `pata de ${endpointLabel(spec, ep)}`,
   });
   const anchorEnd = (ep: string): JumperEnd => {
     const w = terminalWorld(spec, placed, ep);
@@ -522,10 +545,10 @@ export function computeJumpers(spec: CircuitSpec, placed: Placement): Map<string
       continue;
     }
     const from = holeA
-      ? holeEnd(freeHoleNear(netA!, holeA, occupied) ?? holeA)
+      ? (() => { const f = freeHoleNear(netA!, holeA, occupied, rects); return f ? holeEnd(f) : legEnd(holeA, conn.from); })()
       : anchorEnd(conn.from);
     const to = holeB
-      ? holeEnd(freeHoleNear(netB!, holeB, occupied) ?? holeB)
+      ? (() => { const f = freeHoleNear(netB!, holeB, occupied, rects); return f ? holeEnd(f) : legEnd(holeB, conn.to); })()
       : anchorEnd(conn.to);
     out.set(conn.id, { id: conn.id, from, to, internal: false });
   }

@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { CircuitComponent, CircuitSpec, ComponentResult } from '../types';
 import { computeJumpers, terminalWorld, type Placement } from '../lib/layout';
 import { terminalsFor } from '../lib/electric';
-import { buildComponent, buildComponentProcedural } from './registry';
-import { loadJumperPrototype } from './glbRegistry';
+import { buildComponentProcedural } from './registry';
 
 const WIRE_COLORS: Record<string, number> = {
   rojo: 0xef4444, red: 0xef4444, negro: 0x23272f, black: 0x23272f,
@@ -28,6 +32,9 @@ export class BreadboardScene {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
+  private envTexture: THREE.Texture | null = null;
   private dynamic = new THREE.Group();
   private poweredMats: THREE.MeshStandardMaterial[] = [];
   private glowSprites: { sprite: THREE.Sprite; base: number }[] = [];
@@ -47,9 +54,6 @@ export class BreadboardScene {
   private frameDist = 33;
   // Animación de caída (tour "Armar conmigo"): la pieza baja a su agujero con rebote
   private dropAnim: { compId: string; group: THREE.Group; start: number; dur: number } | null = null;
-  // Generación de escena: evita que una carga GLB lenta pise una más nueva
-  private sceneGen = 0;
-  private jumperProto: { prototype: THREE.Group; scale: number } | null | undefined = undefined;
 
   constructor(private container: HTMLElement, private callbacks: Callbacks = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -63,6 +67,13 @@ export class BreadboardScene {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
+
+    // Reflejos suaves y realistas: entorno de estudio preintegrado (PMREM).
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.envTexture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
     this.resetView(false);
@@ -82,7 +93,7 @@ export class BreadboardScene {
     const dir = new THREE.DirectionalLight(0xffffff, 2.0);
     dir.position.set(14, 24, 10);
     dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
+    dir.shadow.mapSize.set(2048, 2048);
     dir.shadow.camera.left = -26; dir.shadow.camera.right = 26;
     dir.shadow.camera.top = 26; dir.shadow.camera.bottom = -26;
     dir.shadow.bias = -0.0004;
@@ -97,12 +108,19 @@ export class BreadboardScene {
 
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(60, 48),
-      new THREE.MeshStandardMaterial({ color: 0x0a1120, roughness: 1 }),
+      new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.72, metalness: 0.35 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -1.35;
     ground.receiveShadow = true;
     this.scene.add(ground);
+
+    // Post-proceso: bloom sutil para LEDs, destellos y reflejos metálicos.
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.5, 0.88);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
@@ -133,7 +151,7 @@ export class BreadboardScene {
         if (k >= 1) { group.position.y = 0; this.dropAnim = null; }
       }
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this.composer.render();
     };
     loop();
   }
@@ -183,6 +201,8 @@ export class BreadboardScene {
     const w = this.container.clientWidth || 320;
     const h = this.container.clientHeight || 380;
     this.renderer.setSize(w, h, false);
+    this.composer?.setSize(w, h);
+    if (this.bloomPass) this.bloomPass.strength = w < 640 ? 0.3 : 0.42;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -285,19 +305,21 @@ export class BreadboardScene {
       ctx.fillText('−', X(x), Y(8) - 12);
     }
 
-    // letras de fila a–j
+    // Plano cartesiano de la placa: X = columna (1..31), Y = fila (a..j).
+    // Eje X: el número de CADA columna, en el canal central.
+    ctx.font = '700 13px Arial, sans-serif';
+    ctx.fillStyle = '#6b7280';
+    for (const x of HOLE_COLS) ctx.fillText(String(x + 16), X(x), Y(0) + 5);
+    // Eje Y: la letra de CADA fila, en ambos bordes (izquierda y derecha).
     ctx.font = '700 20px Arial, sans-serif';
     ctx.fillStyle = '#3f4c63';
-    FIELD_ROWS.forEach((z, i) => ctx.fillText(ROW_LETTERS[i], X(-16.1), Y(z) + 7));
-    // números de columna cada 5
-    ctx.font = '600 16px Arial, sans-serif';
-    ctx.fillStyle = '#64748b';
-    for (const x of HOLE_COLS) {
-      if ((x + 15) % 5 !== 0) continue;
-      const n = String(x + 16);
-      ctx.fillText(n, X(x), Y(-7.15) + 5);
-      ctx.fillText(n, X(x), Y(7.45) + 5);
-    }
+    FIELD_ROWS.forEach((z, i) => {
+      ctx.textAlign = 'right';
+      ctx.fillText(ROW_LETTERS[i], X(-16.05), Y(z) + 7);
+      ctx.textAlign = 'left';
+      ctx.fillText(ROW_LETTERS[i], X(16.05), Y(z) + 7);
+    });
+    ctx.textAlign = 'center';
     // marca de la placa
     ctx.font = '600 15px Arial, sans-serif';
     ctx.fillStyle = '#9aa5b5';
@@ -388,7 +410,6 @@ export class BreadboardScene {
     highlightConnectionId?: string | null,
     results?: Record<string, ComponentResult>,
   ) {
-    const gen = ++this.sceneGen;
     this.disposeObject(this.dynamic);
     this.dynamic.clear();
     this.poweredMats = [];
@@ -398,8 +419,6 @@ export class BreadboardScene {
     this.compGroups.clear();
     this.wireMeshes.clear();
 
-    // Primero procedural (inmediato, sin red): cada pieza se reemplaza sola
-    // cuando su GLB termina de cargar, sin bloquear el primer pintado.
     for (const comp of spec.components) {
       const p = placed[comp.id];
       if (!p) continue;
@@ -443,42 +462,6 @@ export class BreadboardScene {
       });
       this.dynamic.add(group);
       this.compGroups.set(comp.id, group);
-      // Reemplazo asíncrono por el GLB cuando termine de cargar (sin bloquear).
-      void buildComponent(comp.type, comp.id, label).then((glbGroup) => {
-        if (this.disposed || gen !== this.sceneGen) { this.disposeObject(glbGroup); return; }
-        const prev = this.compGroups.get(comp.id);
-        const isGlb = Boolean((glbGroup.userData as any)?.isGlb);
-        if (prev === group && isGlb) {
-          // El procedural sigue montado y el GLB cargó: lo reemplazamos
-          // conservando posición/rotación/escala.
-          const pos = prev.position.clone();
-          const rotY = prev.rotation.y;
-          const scale = prev.scale.clone();
-          this.dynamic.remove(prev);
-          this.disposeObject(prev);
-          glbGroup.position.copy(pos);
-          glbGroup.rotation.y = rotY;
-          if (glbGroup.scale.lengthSq() === 1) glbGroup.scale.copy(scale);
-          this.dynamic.add(glbGroup);
-          this.compGroups.set(comp.id, glbGroup);
-          // Reaplicar highlight/heat al GLB recién puesto
-          glbGroup.traverse((o) => {
-            const m = o as THREE.Mesh;
-            if (!m.isMesh) return;
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mm of mats) {
-              const std = mm as THREE.MeshStandardMaterial;
-              if (!('emissive' in std)) continue;
-              if (isHighlighted) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.85; }
-              else if (heatBase > 0) { std.emissive.setHex(0xff4400); std.emissiveIntensity = heatBase; }
-            }
-          });
-        } else {
-          // Componente ya reemplazado/eliminado, o el GLB no estaba disponible:
-          // el grupo nuevo no se usa y se libera para no fugarse.
-          this.disposeObject(glbGroup);
-        }
-      }).catch(() => { /* se queda el procedural */ });
 
       if (isPowered && (comp.type === 'led' || comp.type === 'seven-segment')) {
         const isLed = comp.type === 'led';
@@ -512,9 +495,9 @@ export class BreadboardScene {
         // Ya están en la misma red interna (fila/riel): enlace ámbar tenue a ras de la placa
         const isHlI = highlightConnectionId === wire.id;
         const curveI = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(a.x, 0.32, a.z),
-          new THREE.Vector3((a.x + b.x) / 2, 0.45, (a.z + b.z) / 2),
-          new THREE.Vector3(b.x, 0.32, b.z),
+          new THREE.Vector3(a.x, a.y, a.z),
+          new THREE.Vector3((a.x + b.x) / 2, Math.max(a.y, b.y) + 0.14, (a.z + b.z) / 2),
+          new THREE.Vector3(b.x, b.y, b.z),
         ]);
         const matI = new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: isHlI ? 0.95 : 0.45 });
         const tubeI = new THREE.Mesh(new THREE.TubeGeometry(curveI, 12, isHlI ? 0.09 : 0.055, 6), matI);
@@ -527,10 +510,10 @@ export class BreadboardScene {
       const dist = Math.hypot(b.x - a.x, b.z - a.z);
       const lift = Math.min(Math.max(1.2 + dist * 0.16, a.y + 0.9, b.y + 0.9), 6.5);
       const mid = new THREE.Vector3((a.x + b.x) / 2, lift + 0.7, (a.z + b.z) / 2);
-      const p0 = new THREE.Vector3(a.x, Math.max(a.y, 0.5), a.z);
-      const p1 = new THREE.Vector3(a.x, lift, a.z);
-      const p3 = new THREE.Vector3(b.x, lift, b.z);
-      const p4 = new THREE.Vector3(b.x, Math.max(b.y, 0.5), b.z);
+      const p0 = new THREE.Vector3(a.x, a.y, a.z);
+      const p1 = new THREE.Vector3(a.x, Math.max(lift, a.y + 0.6), a.z);
+      const p3 = new THREE.Vector3(b.x, Math.max(lift, b.y + 0.6), b.z);
+      const p4 = new THREE.Vector3(b.x, b.y, b.z);
       const curve = new THREE.CatmullRomCurve3([p0, p1, mid, p3, p4]);
       const isHl = highlightConnectionId === wire.id;
       const colorKey = (wire.color || '').toLowerCase();
@@ -546,50 +529,6 @@ export class BreadboardScene {
       tube.userData = { connectionId: wire.id };
       this.dynamic.add(tube);
       this.wireMeshes.set(wire.id, tube);
-      // Reemplazo asíncrono por el GLB jumper cuando cargue (solo si el cable
-      // es rojo — el GLB entregado es rojo — o si no trae color asignado).
-      const isRedWire = colorKey === 'rojo' || colorKey === 'red' || !colorKey;
-      if (isRedWire && this.jumperProto !== null) {
-        void (async () => {
-          if (this.jumperProto === undefined) {
-            try { this.jumperProto = await loadJumperPrototype(); }
-            catch { this.jumperProto = null; }
-          }
-          const jp = this.jumperProto;
-          if (!jp || this.disposed || gen !== this.sceneGen) return;
-          const cur = this.wireMeshes.get(wire.id);
-          if (!cur || cur !== tube) return;
-          const g = jp.prototype.clone(true);
-          g.scale.setScalar(jp.scale);
-          const dx = b.x - a.x, dz = b.z - a.z;
-          const len = Math.hypot(dx, dz) || 1;
-          g.position.set((a.x + b.x) / 2, Math.max(a.y, b.y, 0.55), (a.z + b.z) / 2);
-          g.rotation.y = -Math.atan2(dz, dx);
-          g.traverse((o) => {
-            (o as any).userData.connectionId = wire.id;
-            const m = o as THREE.Mesh;
-            if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
-          });
-          g.userData = { connectionId: wire.id };
-          // El GLB mide ~3.9 de ancho; escalar al largo real del cable
-          const spanScale = Math.min(Math.max(len / 3.9, 0.6), 3.2);
-          g.scale.multiplyScalar(spanScale);
-          if (isHl) g.traverse((o) => {
-            const m = o as THREE.Mesh;
-            if (!m.isMesh) return;
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mm of mats) {
-              const std = mm as THREE.MeshStandardMaterial;
-              if ('emissive' in std) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.9; }
-            }
-          });
-          this.dynamic.remove(tube);
-          tube.geometry.dispose();
-          (tube.material as THREE.Material).dispose();
-          this.dynamic.add(g);
-          this.wireMeshes.set(wire.id, g as unknown as THREE.Mesh);
-        })().catch(() => { /* se queda el tubo procedural */ });
-      }
     });
 
     // Marcadores ámbar en el agujero exacto (pin del componente o extremos del jumper resaltado)
@@ -638,7 +577,9 @@ export class BreadboardScene {
     this.resizeObs.disconnect();
     this.disposeObject(this.dynamic);
     this.glowTexture.dispose();
+    this.envTexture?.dispose();
     this.controls.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

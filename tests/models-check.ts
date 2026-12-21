@@ -1,6 +1,6 @@
-// Mide los 20 modelos 3D: conteo de meshes, tamaño y posición de patas bajo la board.
-// Se ejecuta con bun (stubs mínimos de DOM para canvas).
-// Stub encadenable: cualquier método devuelve el propio stub (soporta createLinearGradient().addColorStop())
+// Mide los modelos 3D procedurales y comprueba que cada pata visual caiga
+// EXACTA en los offsets declarados en lib/layout.ts.
+// Stub encadenable: cualquier método devuelve el propio stub.
 const ctxStub: any = new Proxy(function () {}, {
   get: (_t, p) => (typeof p === 'string' ? () => ctxStub : undefined),
   set: () => true,
@@ -10,11 +10,12 @@ const ctxStub: any = new Proxy(function () {}, {
 };
 
 const THREE = await import('three');
-const { BUILDERS, buildComponentProcedural, hasGlbModel } = await import('../src/three/registry');
-const { GLB_MODELS, loadGlbModel } = await import('../src/three/glbRegistry').catch(() => ({ GLB_MODELS: {}, loadGlbModel: async () => null }));
+const { BUILDERS, buildComponentProcedural } = await import('../src/three/registry');
+const { legOffsetsFor } = await import('../src/lib/layout');
 
 const types = Object.keys(BUILDERS).sort();
 console.log('builders:', types.length);
+let fails = 0;
 
 for (const type of types) {
   try {
@@ -22,7 +23,7 @@ for (const type of types) {
     g.updateMatrixWorld(true);
     let meshes = 0;
     const box = new THREE.Box3();
-    const legs: string[] = [];
+    const legs: { x: number; z: number }[] = [];
     g.traverse((obj: any) => {
       if (!obj.isMesh) return;
       meshes++;
@@ -30,30 +31,39 @@ for (const type of types) {
       geo.computeBoundingBox();
       const wb = geo.boundingBox.clone().applyMatrix4(obj.matrixWorld);
       box.union(wb);
-      if (wb.min.y < -0.08) {
-        const cx = (wb.min.x + wb.max.x) / 2;
-        const cz = (wb.min.z + wb.max.z) / 2;
-        legs.push(`${cx.toFixed(2)},${cz.toFixed(2)}`);
+      // Pata = malla que baja por debajo de la superficie de la placa.
+      if (wb.min.y < -0.5) {
+        legs.push({ x: (wb.min.x + wb.max.x) / 2, z: (wb.min.z + wb.max.z) / 2 });
       }
     });
     const size = new THREE.Vector3();
     box.getSize(size);
-    const uniqLegs = [...new Set(legs)];
-    // Criterio correcto: las DIFERENCIAS entre patas deben ser enteras (el origen puede ir fraccional)
-    const offGrid =
-      uniqLegs.length > 1 &&
-      (() => {
-        const pts = uniqLegs.map((s) => s.split(',').map(Number));
-        const [x0, z0] = pts[0];
-        return pts.some(
-          ([lx, lz]) => Math.abs(lx - x0 - Math.round(lx - x0)) > 0.22 || Math.abs(lz - z0 - Math.round(lz - z0)) > 0.22,
-        );
-      })();
-    const glbTag = hasGlbModel(type as any) ? 'GLB' : '---';
+
+    // Deduplicar patas (misma x,z) y comparar con lo esperado por el layout.
+    const uniq: { x: number; z: number }[] = [];
+    for (const p of legs) {
+      if (!uniq.some((q) => Math.abs(q.x - p.x) < 0.03 && Math.abs(q.z - p.z) < 0.03)) uniq.push(p);
+    }
+    const expected = legOffsetsFor(type);
+    const missing = expected.filter(
+      (e: any) => !uniq.some((u) => Math.abs(u.x - e.dx) < 0.03 && Math.abs(u.z - e.dz) < 0.03),
+    );
+    const extra = uniq.filter(
+      (u) => !expected.some((e: any) => Math.abs(u.x - e.dx) < 0.03 && Math.abs(u.z - e.dz) < 0.03),
+    );
+    const ok = missing.length === 0 && extra.length === 0;
+    if (!ok) fails++;
     console.log(
-      `${type.padEnd(24)} meshes=${String(meshes).padStart(3)} size=${size.x.toFixed(1)}x${size.y.toFixed(1)}x${size.z.toFixed(1)} minY=${box.min.y.toFixed(2)} ${offGrid ? 'OFF-GRID!' : 'OK-REJILLA'} [${glbTag}] patas=[${uniqLegs.join(' ')}]`,
+      `${type.padEnd(24)} meshes=${String(meshes).padStart(3)} size=${size.x.toFixed(1)}x${size.y.toFixed(1)}x${size.z.toFixed(1)} minY=${box.min.y.toFixed(2)} ${ok ? 'OK-PATAS' : 'MISMATCH!'}` +
+        ` esperadas=[${expected.map((e: any) => `${e.dx},${e.dz}`).join(' ')}] visuales=[${uniq.map((u) => `${u.x.toFixed(2)},${u.z.toFixed(2)}`).join(' ')}]` +
+        (missing.length ? ` FALTAN=[${missing.map((e: any) => `${e.dx},${e.dz}`).join(' ')}]` : '') +
+        (extra.length ? ` SOBRAN=[${extra.map((u) => `${u.x.toFixed(2)},${u.z.toFixed(2)}`).join(' ')}]` : ''),
     );
   } catch (e: any) {
+    fails++;
     console.log(`${type} ERROR: ${String(e?.message || e).slice(0, 160)}`);
   }
 }
+
+console.log(`\nTOTAL: fails=${fails}`);
+if (fails > 0) process.exit(1);

@@ -308,7 +308,7 @@ export default function App() {
     } catch (e: any) {
       if (e?.code === 'AI_NOT_CONFIGURED') {
         setAiMissing(true);
-        setError('La IA aún no está configurada en el servidor: faltan las variables AI_API_KEY / AI_FALLBACK_API_KEY en Vercel. Mientras tanto puedes probar el ejemplo o armar tu circuito a mano abajo — el 3D y los cálculos funcionan igual.');
+        setError('La IA aún no está configurada en el servidor: falta GEMINI_API_KEY (o AI_API_KEY) en Vercel. Mientras tanto puedes probar el ejemplo o armar tu circuito a mano abajo — el 3D y los cálculos funcionan igual.');
       } else {
         setError(e instanceof Error ? e.message : 'Algo salió mal analizando la imagen.');
       }

@@ -10,7 +10,7 @@ Estudiante con el tiempo encima, en el laboratorio o en casa, celular en una man
 Dejar de depender de que el profesor vuelva a explicar el dibujo: pasar de foto borrosa a circuito armado, calculado y explicable para la práctica.
 
 ## Diferenciador y verdad técnica
-- La IA (SubQ Savant) solo extrae y narra; **el solver nodal calcula**. Cada número es verificable.
+- La IA (Gemini 3.5 Flash Lite) solo extrae y narra; **el solver nodal calcula**. Cada número es verificable.
 - Pantalla de confirmación: el estudiante valida valores antes de energizar.
 - La confianza de lectura por componente se muestra; lo dudoso se marca “Revisar”.
 
