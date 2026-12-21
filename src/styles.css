@@ -389,9 +389,13 @@ select.textInput { appearance: none; }
   .hero { padding-top: 15px; }
   .hero h1 { font-size: 33px; }
   .hero p { font-size: 15px; }
-  .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chips button { flex: 0 0 auto; }
+  /* Todos los pasos visibles: mejor dos filas que una fila escondida. */
+  .chips { flex-wrap: wrap; }
+  .chips button { flex: 0 1 auto; }
+  /* Título + botones de la tarjeta 3D: los botones bajan a su propia fila. */
+  .cardHead.rowBetween { flex-wrap: wrap; }
+  .cardHead.rowBetween .headLeft { flex: 1 1 100%; }
+  .cardHead h2 { font-size: 22px; }
   .dropzone { min-height: 114px; padding: 12px; }
   .dropzone svg { width: 26px; height: 26px; }
   .card { padding: 15px 13px; }

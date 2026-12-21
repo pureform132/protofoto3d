@@ -558,7 +558,7 @@ export default function App() {
         <button type="button" className={`bigBtn ${bigText ? 'active' : ''}`} onClick={() => setBigText((v) => !v)} aria-pressed={bigText} title="Letra grande">
           A<span>+</span>
         </button>
-        <div className="topPill"><Cpu size={14} /> {spec.components.length} componentes · 20 modelos 3D</div>
+        <div className="topPill"><Cpu size={14} /> {spec.components.length} componentes · 26 modelos 3D</div>
       </header>
 
       <section className="hero">
@@ -710,6 +710,7 @@ export default function App() {
             <span><i className="dot r" /> Toca un paso y míralo aquí</span>
             <span><i className="dot a" /> El aro ámbar marca el pin exacto</span>
             <span><Lightbulb size={13} /> El LED calculado brilla</span>
+            <span>Coordenadas: x = columna (1–31) · y = fila (a–j)</span>
           </div>
         </section>
 
