@@ -13,8 +13,9 @@ const THREE = await import('three');
 const { BUILDERS, buildComponentProcedural } = await import('../src/three/registry');
 const { legOffsetsFor } = await import('../src/lib/layout');
 
-const types = Object.keys(BUILDERS).sort();
-console.log('builders:', types.length);
+// Incluye 'generic' (componente desconocido): no está en BUILDERS, cae al builder genérico.
+const types = [...Object.keys(BUILDERS).sort(), 'generic'];
+console.log('modelos:', types.length);
 let fails = 0;
 
 for (const type of types) {
