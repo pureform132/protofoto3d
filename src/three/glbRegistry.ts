@@ -32,6 +32,7 @@ interface LoadedModel {
   prototype: THREE.Group;
   scale: number;
   offset: THREE.Vector3;
+  anchors: Map<string, THREE.Vector3>;
 }
 
 const ARDUINO_URL = '/models/electro3d_arduino_uno_2k.glb';
@@ -76,10 +77,37 @@ async function loadArduino(): Promise<LoadedModel | null> {
       -bbox.min.y * scale,
       center.x * scale + ARDUINO_FIT.shiftZ,
     );
-    return { prototype: root, scale, offset };
+    return { prototype: root, scale, offset, anchors: collectAnchors(root) };
   } catch {
     return null;
   }
+}
+
+function makePinLabel(text: string): THREE.Sprite {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 96;
+  const ctx = cv.getContext('2d')!;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 244, 84, 20);
+  ctx.fillStyle = '#fffdf6';
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#17263f';
+  ctx.stroke();
+  ctx.fillStyle = '#17263f';
+  ctx.font = '800 54px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 50);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  sprite.scale.set(1.15, 0.43, 1);
+  sprite.renderOrder = 999;
+  return sprite;
 }
 
 export function hasGlbModel(type: ComponentType): boolean {
@@ -104,6 +132,18 @@ export async function buildGlbComponent(
 
   const group = new THREE.Group();
   group.add(inner);
+
+  // Número del pin junto a cada terminal expuesto, para que el estudiante
+  // y el jumper caigan justo en su número (D2, D13, 5V, GND).
+  for (const term of Object.keys(PIN_MAP)) {
+    const raw = model.anchors.get(PIN_MAP[term]);
+    if (!raw) continue;
+    const s = model.scale;
+    const o = model.offset;
+    const sprite = makePinLabel(term);
+    sprite.position.set(raw.z * s + o.x, raw.y * s + o.y + 1.05, -raw.x * s + o.z);
+    group.add(sprite);
+  }
   group.traverse((obj) => {
     obj.userData.componentId = id;
     const mesh = obj as THREE.Mesh;

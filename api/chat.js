@@ -1,11 +1,11 @@
-import { callChat, extractJson, readJsonBody, sendJson } from './_ai.js';
+import { callChatWithMeta, extractJson, readJsonBody, sendJson } from './_ai.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '1mb' } }, maxDuration: 60 };
 
 const TYPES = [
   'resistor', 'led', 'diode', 'capacitor-electrolytic', 'capacitor-ceramic',
   'battery-9v', 'battery-aa', 'pushbutton', 'potentiometer', 'slide-switch',
-  'arduino-uno', 'chip-dip', 'transistor', 'relay', 'buzzer',
+  'arduino-uno', 'arduino-nano', 'chip-dip', 'transistor', 'relay', 'buzzer',
   'dc-motor', 'servo', 'ultrasonic', 'lcd1602', 'seven-segment',
   'ldr', 'rgb-led', 'mosfet-module', 'piezo-disc', 'ds18b20', 'protoboard', 'generic',
 ];
@@ -37,11 +37,16 @@ export default async function handler(req, res) {
     'Si no piden editar, "actions": []. Si algo es imposible o ambiguo, no pongas acciones y explícalo en "answer".';
 
   let raw;
+  let provider = null;
+  let model = null;
   try {
-    raw = await callChat([
+    const meta = await callChatWithMeta([
       { role: 'system', content: system },
       { role: 'user', content: `Contexto:\n${JSON.stringify(context).slice(0, 6000)}\n\nPregunta del estudiante:\n${question}` },
     ], { maxTokens: 2500 });
+    raw = meta.text;
+    provider = meta.provider;
+    model = meta.model;
   } catch (err) {
     if (err.code === 'AI_NOT_CONFIGURED' || err.message === 'AI_NOT_CONFIGURED') {
       return sendJson(res, 503, { error: 'Chat IA no configurado en el servidor.', code: 'AI_NOT_CONFIGURED' });
@@ -51,9 +56,9 @@ export default async function handler(req, res) {
 
   const parsed = extractJson(raw);
   if (!parsed || typeof parsed !== 'object') {
-    return sendJson(res, 200, { answer: String(raw || '').trim(), actions: [] });
+    return sendJson(res, 200, { answer: String(raw || '').trim(), actions: [], provider, model });
   }
   const answer = String(parsed.answer || '').trim();
   const actions = Array.isArray(parsed.actions) ? parsed.actions : [];
-  return sendJson(res, 200, { answer, actions });
+  return sendJson(res, 200, { answer, actions, provider, model });
 }

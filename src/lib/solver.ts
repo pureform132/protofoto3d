@@ -46,6 +46,7 @@ function branchFor(c: CircuitComponent): Branch | null {
     case 'battery-aa':
       return { compId: c.id, kind: 'V', a: ep('pos'), b: ep('neg'), volts: c.volts ?? parseVolts(c.value) ?? 1.5, delivered: true };
     case 'arduino-uno':
+    case 'arduino-nano':
       return { compId: c.id, kind: 'V', a: ep('5V'), b: ep('GND'), volts: c.volts ?? parseVolts(c.value) ?? 5, delivered: true };
     case 'buzzer':
       return { compId: c.id, kind: 'R', a: ep('+'), b: ep('-'), ohms: c.ohms ?? parseOhms(c.value) ?? 100 };

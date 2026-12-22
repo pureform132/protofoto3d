@@ -254,6 +254,74 @@ function buildProtoboard(id: string, label: string): THREE.Group {
   return finalize(g, id, 'protoboard', label, 1.2);
 }
 
+/* ------------------------------------------------------------------ */
+/* Arduino Nano: placa angosta y pequeña, 24 pines NUMERADOS           */
+/* (derecha: 5V,GND,VIN,3V3,A0-A7 · izquierda: D2-D13), pitch 1.       */
+/* Cada pata visual está EXACTA en su offset del layout y lleva su    */
+/* etiqueta junto al pin, para que el jumper caiga en su número.      */
+/* ------------------------------------------------------------------ */
+
+const NANO_TEAL = std({ color: 0x0e7c86, roughness: 0.5, metalness: 0.08 });
+const NANO_TEAL_DARK = std({ color: 0x0a5c66, roughness: 0.55 });
+
+function flatPinLabel(text: string): THREE.Mesh {
+  const cv = document.createElement('canvas');
+  cv.width = 160; cv.height = 80;
+  const ctx = cv.getContext('2d')!;
+  ctx.clearRect(0, 0, 160, 80);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 52px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 80, 42);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.48), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+function buildArduinoNano(id: string, label: string): THREE.Group {
+  const g = new THREE.Group();
+  const top = 0.46;
+
+  // PCB angosto (centro en z=1.5 como el layout)
+  box(g, 6.4, 0.1, 12.4, 0, top - 0.16, 1.5, NANO_TEAL_DARK);
+  box(g, 6.4, 0.22, 12.4, 0, top - 0.11, 1.5, NANO_TEAL);
+
+  // USB mini en el extremo superior (-Z)
+  box(g, 1.7, 0.5, 1.3, 0, top + 0.25, -4.1, MAT.silver);
+  box(g, 1.2, 0.3, 0.1, 0, top + 0.25, -4.78, MAT.black);
+
+  // Chip principal + botón de reset
+  box(g, 1.9, 0.3, 3.4, 0, top + 0.15, 1.2, MAT.black);
+  cyl(g, 0.14, 0.06, 0, top + 0.32, -0.2, MAT.white, [0, 0, 0], 12);
+  box(g, 0.5, 0.3, 0.5, 0, top + 0.15, 6.9, std({ color: 0xd92b20, roughness: 0.45 }));
+
+  // Tiras de encabezado en ambos bordes
+  box(g, 0.5, 0.35, 11.6, 3, top + 0.05, 1.5, MAT.black);
+  box(g, 0.5, 0.35, 11.6, -3, top + 0.05, 1.5, MAT.black);
+
+  const rightPins = ['5V', 'GND', 'VIN', '3V3', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'];
+  const leftPins = ['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13'];
+  const placePins = (x: number, names: string[]) => {
+    names.forEach((name, i) => {
+      const dz = -4 + i;
+      pin(g, x, dz, 0.55, MAT.gold);
+      const lab = flatPinLabel(name);
+      lab.position.set(x > 0 ? 2.05 : -2.05, top + 0.015, dz);
+      g.add(lab);
+    });
+  };
+  placePins(3, rightPins);
+  placePins(-3, leftPins);
+
+  return finalize(g, id, 'arduino-nano', label, 1.6);
+}
+
 export const buildersE: Record<string, (id: string, label: string) => THREE.Group> = {
   ldr: buildLdr,
   'rgb-led': buildRgbLed,
@@ -261,4 +329,5 @@ export const buildersE: Record<string, (id: string, label: string) => THREE.Grou
   'piezo-disc': buildPiezoDisc,
   ds18b20: buildDs18b20,
   protoboard: buildProtoboard,
+  'arduino-nano': buildArduinoNano,
 };

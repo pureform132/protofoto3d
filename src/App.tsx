@@ -35,6 +35,19 @@ const AGENT_MSGS = [
   'Agentes de armado: ubicando todo en la protoboard…',
 ];
 
+const AGENT_MSGS_EN = [
+  'Vision agent: reading your circuit…',
+  '3D agents: identifying components…',
+  'Topology agent: tracing wires and crossings…',
+  'Physics solver: preparing voltage, current and power…',
+  'Assembly agents: placing everything on the breadboard…',
+];
+
+const WELCOME: Record<'es' | 'en', string> = {
+  es: '¡Hola! Soy tu circuito. Estoy viendo el ejemplo de un LED con pulsador. Pídeme un cambio —“agrega un LED verde”, “quita R1”, “cambia el LED a azul”— o pregúntame “¿qué pasa si cambio R1 a 1 kΩ?” y recalculo todo al instante.',
+  en: 'Hi! I am your circuit. I am looking at the LED + pushbutton example. Ask me for a change —"add a green LED", "remove R1", "change the LED to blue"— or ask "what happens if I change R1 to 1 kΩ?" and I recalculate everything instantly.',
+};
+
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 async function fileToDataUrl(file: File): Promise<string> {
@@ -152,6 +165,9 @@ export default function App() {
   const [doneSteps, setDoneSteps] = useState<Record<string, boolean>>({});
   const [autoRotate, setAutoRotate] = useState(false);
   const [bigText, setBigText] = useState(false);
+  const [lang, setLang] = useState<'es' | 'en'>('es');
+  const en = lang === 'en';
+  const agentMsgs = en ? AGENT_MSGS_EN : AGENT_MSGS;
   const [tourIndex, setTourIndex] = useState<number | null>(null);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const [addType, setAddType] = useState<ComponentType>('resistor');
@@ -179,7 +195,7 @@ export default function App() {
   }, []);
 
   const placed: Placement = useMemo(() => layoutCircuit(spec), [spec]);
-  const steps = useMemo(() => makeSteps(spec, placed), [spec, placed]);
+  const steps = useMemo(() => makeSteps(spec, placed, lang), [spec, placed, lang]);
   const solve = useMemo(() => solveCircuit(spec), [spec]);
   const poweredIds = useMemo(() => {
     const s = new Set<string>();
@@ -543,14 +559,145 @@ export default function App() {
   }
 
   const firstResistor = spec.components.find((c) => c.type === 'resistor' || c.type === 'potentiometer');
-  const quickQuestions = [
-    'Dame el código Arduino de este circuito',
-    'Agrega un LED verde en paralelo',
-    firstResistor ? `¿Qué pasa si cambio ${firstResistor.id} a 1 kΩ?` : '¿Qué pasa si cambio la fuente a 9V?',
-    '¿Cuál componente consume más potencia?',
-    '¿Está protegido el LED?',
-    'Explícame la ley de Ohm en este circuito',
-  ];
+  const quickQuestions = en
+    ? [
+        'Give me the Arduino code for this circuit',
+        'Add a green LED in parallel',
+        firstResistor ? `What happens if I change ${firstResistor.id} to 1 kΩ?` : 'What happens if I change the supply to 9V?',
+        'Which component uses the most power?',
+        'Is the LED protected?',
+        'Explain Ohm\'s law in this circuit',
+      ]
+    : [
+        'Dame el código Arduino de este circuito',
+        'Agrega un LED verde en paralelo',
+        firstResistor ? `¿Qué pasa si cambio ${firstResistor.id} a 1 kΩ?` : '¿Qué pasa si cambio la fuente a 9V?',
+        '¿Cuál componente consume más potencia?',
+        '¿Está protegido el LED?',
+        'Explícame la ley de Ohm en este circuito',
+      ];
+
+  const T = en
+    ? {
+        brandSub: 'Photo → breadboard → calculation',
+        modelsWord: 'models 3D',
+        heroA: 'Your lab practice, ',
+        heroEm: 'built in 3D',
+        heroB: ' from a photo.',
+        heroP: 'Upload the circuit from your worksheet, see it on the breadboard step by step, compute voltage, current, ohms and power, and ask the circuit questions. Made for your phone.',
+        chips: ['1 · Photo', '2 · 3D', '3 · Confirm', '4 · Calculations', '5 · Ask'],
+        card1Title: 'Upload your circuit',
+        card1Desc: 'Photo of the paper, screenshot or schematic. Face it straight and well lit.',
+        dropHere: 'Drop the image here',
+        dropTap: 'Tap to take or upload the photo',
+        dropHint: 'On your phone your camera will open. You can also drag the image.',
+        noteLabel: 'Anything the photo does not show?',
+        notePh: 'E.g.: red LED, 9V supply, R1 is 1k…',
+        analyzing: 'Analyzing with vision agents…',
+        analyzeBtn: 'Analyze photo and build in 3D',
+        example: 'See example',
+        manual: 'Build by hand',
+        removePhoto: 'Remove photo',
+        card2Desc: 'Drag to rotate · pinch to zoom · tap a component',
+        powered: 'LED on',
+        legend1: 'Tap a step and see it here',
+        legend2: 'The amber ring marks the exact pin',
+        legend3: 'The calculated LED glows',
+        coords: 'Coordinates: x = column (1–31) · y = row (a–j)',
+        card3Title: 'Confirm your circuit',
+        card3Desc: 'The AI sometimes misreads a value. Review, edit and connect. Everything recalculates.',
+        unsure: 'The AI could not read this safely:',
+        card4Title: 'Verified calculations',
+        card4Desc: 'Computed by a physics solver, not the AI. Edit a value above and this updates.',
+        statSource: 'Source',
+        statNoSource: 'no source detected',
+        statReq: 'Equivalent resistance',
+        statReqSub: 'Req seen by the source',
+        statCurrent: 'Total current',
+        statCurrentSub: 'leaving the source',
+        statPower: 'Total power',
+        statPowerSub: 'summed in the loads',
+        noCalc: 'No calculation yet: add a battery/Arduino and connect (+/5V and −/GND) with wires.',
+        hintDc: 'In DC, a capacitor behaves as an open circuit and digital modules (sensors, displays, chips) are not computed with simple Ohm: the app says so instead of inventing.',
+        card5Title: 'Build it step by step',
+        card5Desc: 'Tap a step to highlight it in 3D. Check it off when done.',
+        stop: 'Stop',
+        buildWithMe: 'Build with me',
+        emptySteps: 'Add components to generate the steps.',
+        copied: 'Copied!',
+        copyGuide: 'Copy guide',
+        downloadGuide: 'Download guide',
+        guideHint: 'The guide includes parts, calculations and steps: ready to paste into your lab report.',
+        card6Title: 'Ask your circuit',
+        card6Desc: '“What happens if…” questions are recalculated by the solver instantly.',
+        undo: 'Undo',
+        redo: 'Redo',
+        deleteWire: 'Delete wire',
+        chatPh: 'E.g.: add a green LED · change R1 to 470 Ω',
+        thinking: 'Thinking',
+        footer: 'ProtoFoto 3D · Hackathon prototype — the AI reads, the solver computes, you confirm. Always check polarity and connections before powering up.',
+        nav: ['Photo', '3D', 'Calculations', 'Ask'],
+      }
+    : {
+        brandSub: 'Foto → protoboard → cálculo',
+        modelsWord: 'modelos 3D',
+        heroA: 'Tu práctica, ',
+        heroEm: 'armada en 3D',
+        heroB: ' desde una foto.',
+        heroP: 'Sube el circuito que te dejaron, míralo en la protoboard paso a paso, calcula voltaje, corriente, ohmios y potencia, y pregúntale al circuito. Diseñado para el celular.',
+        chips: ['1 · Foto', '2 · 3D', '3 · Confirmar', '4 · Cálculos', '5 · Preguntar'],
+        card1Title: 'Sube tu circuito',
+        card1Desc: 'Foto del papel, captura o esquema. Que se vea de frente y con luz.',
+        dropHere: 'Suelta la imagen aquí',
+        dropTap: 'Toca para tomar o subir la foto',
+        dropHint: 'En el celular se abrirá tu cámara. También puedes arrastrar la imagen.',
+        noteLabel: '¿Algo que la foto no muestra?',
+        notePh: 'Ej.: LED rojo, fuente de 9V, R1 es de 1k…',
+        analyzing: 'Analizando con 20 agentes…',
+        analyzeBtn: 'Analizar foto y armar en 3D',
+        example: 'Ver ejemplo',
+        manual: 'Armar a mano',
+        removePhoto: 'Quitar foto',
+        card2Desc: 'Arrastra para girar · pellizca para zoom · toca un componente',
+        powered: 'LED encendido',
+        legend1: 'Toca un paso y míralo aquí',
+        legend2: 'El aro ámbar marca el pin exacto',
+        legend3: 'El LED calculado brilla',
+        coords: 'Coordenadas: x = columna (1–31) · y = fila (a–j)',
+        card3Title: 'Confirma tu circuito',
+        card3Desc: 'La IA a veces lee mal un valor. Revisa, edita y conecta. Todo se recalcula solo.',
+        unsure: 'La IA no pudo leer esto con seguridad:',
+        card4Title: 'Cálculos verificados',
+        card4Desc: 'Los calcula un solver físico, no la IA. Edita un valor arriba y esto se actualiza.',
+        statSource: 'Fuente',
+        statNoSource: 'sin fuente detectada',
+        statReq: 'Resistencia equiv.',
+        statReqSub: 'Req vista por la fuente',
+        statCurrent: 'Corriente total',
+        statCurrentSub: 'sale de la fuente',
+        statPower: 'Potencia total',
+        statPowerSub: 'summada en cargas',
+        noCalc: 'Sin cálculo todavía: agrega una batería/Arduino y conecta (+/5V y −/GND) con cables.',
+        hintDc: 'En DC, el capacitor se comporta como abierto y los módulos digitales (sensores, pantallas, chips) no se calculan con Ohm simple: la app lo indica en vez de inventar.',
+        card5Title: 'Ármalo paso a paso',
+        card5Desc: 'Toca un paso para verlo resaltado en el 3D. Marca al terminar.',
+        stop: 'Detener',
+        buildWithMe: 'Armar conmigo',
+        emptySteps: 'Agrega componentes para generar los pasos.',
+        copied: '¡Copiado!',
+        copyGuide: 'Copiar guía',
+        downloadGuide: 'Descargar guía',
+        guideHint: 'La guía incluye materiales, cálculos y pasos: lista para pegarle en tu reporte de práctica.',
+        card6Title: 'Pregúntale a tu circuito',
+        card6Desc: 'Los “qué pasa si…” se recalculan con el solver al instante.',
+        undo: 'Deshacer',
+        redo: 'Rehacer',
+        deleteWire: 'Borrar cable',
+        chatPh: 'Ej.: agrega un LED verde · cambia R1 a 470 Ω',
+        thinking: 'Pensando',
+        footer: 'ProtoFoto 3D · Prototipo de hackathon — la IA lee, el solver calcula, tú confirmas. Verifica siempre polaridad y conexiones antes de energizar.',
+        nav: ['Foto', '3D', 'Cálculos', 'Preguntar'],
+      };
 
   return (
     <div className={`app ${bigText ? 'bigText' : ''}`}>
@@ -560,24 +707,35 @@ export default function App() {
           <span className="resistorStrip" aria-hidden="true"><i /><i /><i /><i /></span>
           <div>
             <strong>ProtoFoto 3D</strong>
-            <span>Foto → protoboard → cálculo</span>
+            <span>{T.brandSub}</span>
           </div>
         </div>
-        <button type="button" className={`bigBtn ${bigText ? 'active' : ''}`} onClick={() => setBigText((v) => !v)} aria-pressed={bigText} title="Letra grande">
+        <button type="button" className={`bigBtn ${bigText ? 'active' : ''}`} onClick={() => setBigText((v) => !v)} aria-pressed={bigText} title={en ? 'Big text' : 'Letra grande'}>
           A<span>+</span>
         </button>
-        <div className="topPill"><Cpu size={14} /> {spec.components.length} componentes · 26 modelos 3D</div>
+        <button
+          type="button"
+          className="bigBtn"
+          title={en ? 'Cambiar a español' : 'Switch to English'}
+          aria-label={en ? 'Cambiar a español' : 'Switch to English'}
+          onClick={() => {
+            const next = en ? 'es' : 'en';
+            setLang(next);
+            setChat((m) => (m.length === 1 ? [{ role: 'assistant', text: WELCOME[next] }] : m));
+          }}
+        >
+          {en ? 'ES' : 'EN'}
+        </button>
+        <div className="topPill"><Cpu size={14} /> {spec.components.length} {en ? 'components' : 'componentes'} · 26 {T.modelsWord}</div>
       </header>
 
       <section className="hero">
-        <h1>Tu práctica, <em>armada en 3D</em> desde una foto.</h1>
-        <p>Sube el circuito que te dejaron, míralo en la protoboard paso a paso, calcula voltaje, corriente, ohmios y potencia, y pregúntale al circuito. Diseñado para el celular.</p>
+        <h1>{T.heroA}<em>{T.heroEm}</em>{T.heroB}</h1>
+        <p>{T.heroP}</p>
         <div className="chips">
-          <button type="button" onClick={() => go('foto')}>1 · Foto</button>
-          <button type="button" onClick={() => go('vista3d')}>2 · 3D</button>
-          <button type="button" onClick={() => go('confirmar')}>3 · Confirmar</button>
-          <button type="button" onClick={() => go('calculos')}>4 · Cálculos</button>
-          <button type="button" onClick={() => go('preguntar')}>5 · Preguntar</button>
+          {T.chips.map((label, i) => (
+            <button key={label} type="button" onClick={() => go(['foto', 'vista3d', 'confirmar', 'calculos', 'preguntar'][i])}>{label}</button>
+          ))}
         </div>
       </section>
 
@@ -587,8 +745,8 @@ export default function App() {
           <div className="cardHead">
             <span className="stepNum">1</span>
             <div>
-              <h2>Sube tu circuito</h2>
-              <p>Foto del papel, captura o esquema. Que se vea de frente y con luz.</p>
+              <h2>{T.card1Title}</h2>
+              <p>{T.card1Desc}</p>
             </div>
           </div>
 
@@ -607,8 +765,8 @@ export default function App() {
             ) : (
               <>
                 <Camera size={34} />
-                <strong>{dragOver ? 'Suelta la imagen aquí' : 'Toca para tomar o subir la foto'}</strong>
-                <span>En el celular se abrirá tu cámara. También puedes arrastrar la imagen.</span>
+                <strong>{dragOver ? T.dropHere : T.dropTap}</strong>
+                <span>{T.dropHint}</span>
               </>
             )}
           </div>
@@ -621,37 +779,37 @@ export default function App() {
             onChange={(e) => { void handleFile(e.target.files?.[0]); e.target.value = ''; }}
           />
 
-          <label className="fieldLabel" htmlFor="note">¿Algo que la foto no muestra? <span>(opcional)</span></label>
+          <label className="fieldLabel" htmlFor="note">{T.noteLabel} <span>({en ? 'optional' : 'opcional'})</span></label>
           <input
             id="note"
             className="textInput"
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
-            placeholder="Ej.: LED rojo, fuente de 9V, R1 es de 1k…"
+            placeholder={T.notePh}
           />
 
           <button type="button" className="btnPrimary" onClick={() => void analyze()} disabled={analyzing}>
             <Sparkles size={19} />
-            {analyzing ? 'Analizando con 20 agentes…' : 'Analizar foto y armar en 3D'}
+            {analyzing ? T.analyzing : T.analyzeBtn}
           </button>
 
           {analyzing && (
             <div className="agentBox" aria-live="polite">
-              <div className="agentRow"><span className="pulseDot" />{AGENT_MSGS[agentIdx]}</div>
+              <div className="agentRow"><span className="pulseDot" />{agentMsgs[agentIdx]}</div>
               <div className="progressBar"><span /></div>
             </div>
           )}
 
           <div className="rowGap">
             <button type="button" className="btnGhost" onClick={loadDemo}>
-              <Lightbulb size={17} /> Ver ejemplo
+              <Lightbulb size={17} /> {T.example}
             </button>
             <button type="button" className="btnGhost" onClick={() => go('confirmar')}>
-              <ImagePlus size={17} /> Armar a mano
+              <ImagePlus size={17} /> {T.manual}
             </button>
             {imageUrl && (
               <button type="button" className="btnGhost danger" onClick={() => { setImageUrl(null); }}>
-                <X size={17} /> Quitar foto
+                <X size={17} /> {T.removePhoto}
               </button>
             )}
           </div>
@@ -671,7 +829,7 @@ export default function App() {
               <span className="stepNum">2</span>
               <div>
                 <h2>Protoboard 3D</h2>
-                <p>Arrastra para girar · pellizca para zoom · toca un componente</p>
+                <p>{T.card2Desc}</p>
               </div>
             </div>
             <div className="toolRow">
@@ -690,7 +848,7 @@ export default function App() {
           <div className={`sceneWrap${mobileFs ? ' mobileFs' : ''}`} ref={sceneWrapRef}>
             {sceneError && <div className="sceneFallback">No se pudo iniciar el 3D en este dispositivo: {sceneError}<br />Los cálculos y pasos siguen funcionando abajo.</div>}
             {poweredIds.size > 0 && (
-              <div className="poweredBadge"><span className="ledDot" /> LED encendido</div>
+              <div className="poweredBadge"><span className="ledDot" /> {T.powered}</div>
             )}
             {selectedComp && (
               <div className="selBadge">
@@ -715,10 +873,10 @@ export default function App() {
           </div>
 
           <div className="legendRow">
-            <span><i className="dot r" /> Toca un paso y míralo aquí</span>
-            <span><i className="dot a" /> El aro ámbar marca el pin exacto</span>
-            <span><Lightbulb size={13} /> El LED calculado brilla</span>
-            <span>Coordenadas: x = columna (1–31) · y = fila (a–j)</span>
+            <span><i className="dot r" /> {T.legend1}</span>
+            <span><i className="dot a" /> {T.legend2}</span>
+            <span><Lightbulb size={13} /> {T.legend3}</span>
+            <span>{T.coords}</span>
           </div>
         </section>
 
@@ -727,8 +885,8 @@ export default function App() {
           <div className="cardHead">
             <span className="stepNum">3</span>
             <div>
-              <h2>Confirma tu circuito</h2>
-              <p>La IA a veces lee mal un valor. Revisa, edita y conecta. Todo se recalcula solo.</p>
+              <h2>{T.card3Title}</h2>
+              <p>{T.card3Desc}</p>
             </div>
           </div>
 
@@ -736,7 +894,7 @@ export default function App() {
             <div className="alert warn">
               <Info size={18} />
               <div>
-                <strong>La IA no pudo leer esto con seguridad:</strong>
+                <strong>{T.unsure}</strong>
                 <ul>{spec.unknowns.map((u, i) => <li key={i}>{u}</li>)}</ul>
               </div>
             </div>
@@ -836,31 +994,31 @@ export default function App() {
           <div className="cardHead">
             <span className="stepNum">4</span>
             <div>
-              <h2>Cálculos verificados</h2>
-              <p>Los calcula un solver físico, no la IA. Edita un valor arriba y esto se actualiza.</p>
+              <h2>{T.card4Title}</h2>
+              <p>{T.card4Desc}</p>
             </div>
           </div>
 
           <div className="statGrid">
             <div className="stat">
-              <span>Fuente</span>
+              <span>{T.statSource}</span>
               <strong>{solve.sourceVolts !== null ? formatVolts(solve.sourceVolts) : '—'}</strong>
-              <small>{sourceComp ? `${sourceComp.id} · ${sourceComp.name}` : 'sin fuente detectada'}</small>
+              <small>{sourceComp ? `${sourceComp.id} · ${sourceComp.name}` : T.statNoSource}</small>
             </div>
             <div className="stat">
-              <span>Resistencia equiv.</span>
+              <span>{T.statReq}</span>
               <strong>{solve.equivalentOhms ? formatOhms(solve.equivalentOhms) : '—'}</strong>
-              <small>Req vista por la fuente</small>
+              <small>{T.statReqSub}</small>
             </div>
             <div className="stat">
-              <span>Corriente total</span>
+              <span>{T.statCurrent}</span>
               <strong>{solve.totalCurrent !== null ? formatCurrent(solve.totalCurrent) : '—'}</strong>
-              <small>sale de la fuente</small>
+              <small>{T.statCurrentSub}</small>
             </div>
             <div className="stat">
-              <span>Potencia total</span>
+              <span>{T.statPower}</span>
               <strong>{solve.totalPower !== null ? formatPower(solve.totalPower) : '—'}</strong>
-              <small>summada en cargas</small>
+              <small>{T.statPowerSub}</small>
             </div>
           </div>
 
@@ -887,9 +1045,9 @@ export default function App() {
             <div key={i} className="alert warn"><AlertTriangle size={17} /><p>{w}</p></div>
           ))}
           {!solve.ok && spec.components.length > 0 && (
-            <div className="alert error"><Info size={17} /><p>Sin cálculo todavía: agrega una batería/Arduino y conecta (+/5V y −/GND) con cables.</p></div>
+            <div className="alert error"><Info size={17} /><p>{T.noCalc}</p></div>
           )}
-          <p className="hintLine">En DC, el capacitor se comporta como abierto y los módulos digitales (sensores, pantallas, chips) no se calculan con Ohm simple: la app lo indica en vez de inventar.</p>
+          <p className="hintLine">{T.hintDc}</p>
         </section>
 
         {/* 5 · PASOS */}
@@ -898,13 +1056,13 @@ export default function App() {
             <div className="headLeft">
               <span className="stepNum">5</span>
               <div>
-                <h2>Ármalo paso a paso</h2>
-                <p>Toca un paso para verlo resaltado en el 3D. Marca al terminar.</p>
+                <h2>{T.card5Title}</h2>
+                <p>{T.card5Desc}</p>
               </div>
             </div>
             <div className="toolRow">
               <button type="button" className={`btnGhost small ${tourIndex !== null ? 'danger' : ''}`} onClick={() => setTourIndex(tourIndex !== null ? null : 0)}>
-                {tourIndex !== null ? <><Square size={15} /> Detener</> : <><Play size={15} /> Armar conmigo</>}
+                {tourIndex !== null ? <><Square size={15} /> {T.stop}</> : <><Play size={15} /> {T.buildWithMe}</>}
               </button>
               <span className="progressPill">{doneCount}/{steps.length}</span>
             </div>
@@ -929,18 +1087,18 @@ export default function App() {
                 </div>
               );
             })}
-            {steps.length === 0 && <p className="muted pad">Agrega componentes para generar los pasos.</p>}
+            {steps.length === 0 && <p className="muted pad">{T.emptySteps}</p>}
           </div>
 
           <div className="rowGap">
             <button type="button" className="btnGhost" onClick={() => void copyGuide()}>
-              {copied ? <Check size={17} /> : <Copy size={17} />} {copied ? '¡Copiado!' : 'Copiar guía'}
+              {copied ? <Check size={17} /> : <Copy size={17} />} {copied ? T.copied : T.copyGuide}
             </button>
             <button type="button" className="btnGhost" onClick={downloadGuide}>
-              <Download size={17} /> Descargar guía
+              <Download size={17} /> {T.downloadGuide}
             </button>
           </div>
-          <p className="hintLine">La guía incluye materiales, cálculos y pasos: lista para pegarle en tu reporte de práctica.</p>
+          <p className="hintLine">{T.guideHint}</p>
         </section>
 
         {/* 6 · PREGUNTAR */}
@@ -948,8 +1106,8 @@ export default function App() {
           <div className="cardHead">
             <span className="stepNum">6</span>
             <div>
-              <h2>Pregúntale a tu circuito</h2>
-              <p>Los “qué pasa si…” se recalculan con el solver al instante.</p>
+              <h2>{T.card6Title}</h2>
+              <p>{T.card6Desc}</p>
             </div>
           </div>
 
@@ -965,20 +1123,20 @@ export default function App() {
                 {m.role === 'assistant' ? <Markdown>{m.text}</Markdown> : m.text}
               </div>
             ))}
-            {chatBusy && <div className="bubble assistant typing">Pensando<span>.</span><span>.</span><span>.</span></div>}
+            {chatBusy && <div className="bubble assistant typing">{T.thinking}<span>.</span><span>.</span><span>.</span></div>}
             <div ref={chatEndRef} />
           </div>
 
           <div className="rowGap" style={{ marginTop: 8 }}>
             <button type="button" className="btnGhost small" onClick={undoSpec} disabled={!history.length} aria-label="Volver antes del último cambio">
-              ↩ Deshacer
+              ↩ {T.undo}
             </button>
             <button type="button" className="btnGhost small" onClick={redoSpec} disabled={!future.length} aria-label="Repetir el cambio deshecho">
-              Rehacer ↪
+              {T.redo} ↪
             </button>
             {selectedConn && (
               <button type="button" className="btnGhost small danger" onClick={() => deleteConnection(selectedConn)}>
-                <Trash2 size={14} /> Borrar cable {selectedConn}
+                <Trash2 size={14} /> {T.deleteWire} {selectedConn}
               </button>
             )}
           </div>
@@ -988,26 +1146,26 @@ export default function App() {
               className="textInput"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Ej.: agrega un LED verde · cambia R1 a 470 Ω"
+              placeholder={T.chatPh}
               aria-label="Pregunta o cambio del circuito"
             />
             <button type="submit" className="sendBtn" disabled={chatBusy || !chatInput.trim()} aria-label="Enviar pregunta">
               <Send size={18} />
             </button>
           </form>
-          <p className="hintLine"><Calculator size={13} /> Prueba: “agrega un LED azul”, “quita el pulsador”, “cambia la fuente a 9V” o “¿cuánto consume D1?”.</p>
+          <p className="hintLine"><Calculator size={13} /> {en ? 'Try: “add a blue LED”, “remove the pushbutton”, “change the supply to 9V” or “how much does D1 draw?”.' : 'Prueba: “agrega un LED azul”, “quita el pulsador”, “cambia la fuente a 9V” o “¿cuánto consume D1?”.'}</p>
         </section>
       </main>
 
       <footer className="foot">
-        <p>ProtoFoto 3D · Prototipo de hackathon — la IA lee, el solver calcula, tú confirmas. Verifica siempre polaridad y conexiones antes de energizar.</p>
+        <p>{T.footer}</p>
       </footer>
 
       <nav className="bottomNav" aria-label="Secciones">
-        <a href="#foto"><Camera size={20} /><span>Foto</span></a>
-        <a href="#vista3d"><Box size={20} /><span>3D</span></a>
-        <a href="#calculos"><Calculator size={20} /><span>Cálculos</span></a>
-        <a href="#preguntar"><MessageCircle size={20} /><span>Preguntar</span></a>
+        <a href="#foto"><Camera size={20} /><span>{T.nav[0]}</span></a>
+        <a href="#vista3d"><Box size={20} /><span>{T.nav[1]}</span></a>
+        <a href="#calculos"><Calculator size={20} /><span>{T.nav[2]}</span></a>
+        <a href="#preguntar"><MessageCircle size={20} /><span>{T.nav[3]}</span></a>
       </nav>
     </div>
   );

@@ -130,6 +130,22 @@ const DEFS: Record<string, CompDef> = {
     half: { x: 3.2, z: 4.6 },
     prefRot: [90],
   },
+  // Nano: placa angosta y pequeña, 24 pines numerados (12 por lado, pitch 1).
+  'arduino-nano': {
+    legs: [
+      { t: '5V', dx: 3, dz: -4 }, { t: 'GND', dx: 3, dz: -3 }, { t: 'VIN', dx: 3, dz: -2 },
+      { t: '3V3', dx: 3, dz: -1 }, { t: 'A0', dx: 3, dz: 0 }, { t: 'A1', dx: 3, dz: 1 },
+      { t: 'A2', dx: 3, dz: 2 }, { t: 'A3', dx: 3, dz: 3 }, { t: 'A4', dx: 3, dz: 4 },
+      { t: 'A5', dx: 3, dz: 5 }, { t: 'A6', dx: 3, dz: 6 }, { t: 'A7', dx: 3, dz: 7 },
+      { t: 'D2', dx: -3, dz: -4 }, { t: 'D3', dx: -3, dz: -3 }, { t: 'D4', dx: -3, dz: -2 },
+      { t: 'D5', dx: -3, dz: -1 }, { t: 'D6', dx: -3, dz: 0 }, { t: 'D7', dx: -3, dz: 1 },
+      { t: 'D8', dx: -3, dz: 2 }, { t: 'D9', dx: -3, dz: 3 }, { t: 'D10', dx: -3, dz: 4 },
+      { t: 'D11', dx: -3, dz: 5 }, { t: 'D12', dx: -3, dz: 6 }, { t: 'D13', dx: -3, dz: 7 },
+    ],
+    half: { x: 3.4, z: 6.2 },
+    center: { x: 0, z: 1.5 },
+    prefRot: [90],
+  },
   'chip-dip': { legs: chipLegs, half: { x: 1.3, z: 3.7 }, prefRot: [90] },
   transistor: {
     legs: [{ t: 'C', dx: -1, dz: 1.2 }, { t: 'B', dx: 0, dz: 1.2 }, { t: 'E', dx: 1, dz: 1.2 }],
@@ -211,9 +227,9 @@ const rotPoint = (x: number, z: number, rot: number): [number, number] => rotOff
 // Orden BFS por topología
 // ---------------------------------------------------------------------------
 
-const SOURCE_TYPES = new Set(['arduino-uno', 'battery-9v', 'battery-aa']);
+const SOURCE_TYPES = new Set(['arduino-uno', 'arduino-nano', 'battery-9v', 'battery-aa']);
 const PRIORITY: Record<string, number> = {
-  'arduino-uno': 0, 'battery-9v': 0, 'battery-aa': 0,
+  'arduino-uno': 0, 'arduino-nano': 0, 'battery-9v': 0, 'battery-aa': 0,
   'chip-dip': 1, transistor: 1, relay: 1,
   pushbutton: 2, 'slide-switch': 2, potentiometer: 2,
   resistor: 3, diode: 3, 'capacitor-electrolytic': 3, 'capacitor-ceramic': 3, buzzer: 3,
@@ -525,6 +541,11 @@ export function computeJumpers(spec: CircuitSpec, placed: Placement): Map<string
   const legEnd = (h: LegHole, ep: string): JumperEnd => ({
     ...holeEnd(h), hole: null, label: `pata de ${endpointLabel(spec, ep)}`,
   });
+  // En Arduino el cable entra DIRECTO al pin numerado (no al hueco vecino de la misma fila).
+  const isArduinoPin = (compId: string) => {
+    const t = spec.components.find((c) => c.id === compId)?.type;
+    return t === 'arduino-uno' || t === 'arduino-nano';
+  };
   const anchorEnd = (ep: string): JumperEnd => {
     const w = terminalWorld(spec, placed, ep);
     return {
@@ -546,10 +567,14 @@ export function computeJumpers(spec: CircuitSpec, placed: Placement): Map<string
       continue;
     }
     const from = holeA
-      ? (() => { const f = freeHoleNear(netA!, holeA, occupied, rects); return f ? holeEnd(f) : legEnd(holeA, conn.from); })()
+      ? isArduinoPin(a.compId)
+        ? legEnd(holeA, conn.from)
+        : (() => { const f = freeHoleNear(netA!, holeA, occupied, rects); return f ? holeEnd(f) : legEnd(holeA, conn.from); })()
       : anchorEnd(conn.from);
     const to = holeB
-      ? (() => { const f = freeHoleNear(netB!, holeB, occupied, rects); return f ? holeEnd(f) : legEnd(holeB, conn.to); })()
+      ? isArduinoPin(b.compId)
+        ? legEnd(holeB, conn.to)
+        : (() => { const f = freeHoleNear(netB!, holeB, occupied, rects); return f ? holeEnd(f) : legEnd(holeB, conn.to); })()
       : anchorEnd(conn.to);
     out.set(conn.id, { id: conn.id, from, to, internal: false });
   }
@@ -568,7 +593,19 @@ export interface AssemblyStep {
   connectionId?: string;
 }
 
-export function makeSteps(spec: CircuitSpec, placed: Placement): AssemblyStep[] {
+function holeLabelFor(col: number, row: RowId, lang: 'es' | 'en'): string {
+  if (lang === 'es') return holeLabel(col, row);
+  switch (row) {
+    case 'T+': return `column ${col}, top + rail`;
+    case 'T-': return `column ${col}, top − rail`;
+    case 'B-': return `column ${col}, bottom − rail`;
+    case 'B+': return `column ${col}, bottom + rail`;
+    default: return `column ${col}, row ${row}`;
+  }
+}
+
+export function makeSteps(spec: CircuitSpec, placed: Placement, lang: 'es' | 'en' = 'es'): AssemblyStep[] {
+  const en = lang === 'en';
   const steps: AssemblyStep[] = [];
   const byId = new Map(spec.components.map((c) => [c.id, c]));
   const order = bfsOrder(spec, buildAdjacency(spec));
@@ -581,14 +618,18 @@ export function makeSteps(spec: CircuitSpec, placed: Placement): AssemblyStep[] 
     const p = placed[c.id];
     const legs = terminalsFor(c.type)
       .filter((t) => p?.legHoles?.[t])
-      .map((t) => `${friendlyTerminal(t)} → ${holeLabel(p.legHoles[t].col, p.legHoles[t].row)}`);
+      .map((t) => `${friendlyTerminal(t)} → ${holeLabelFor(p.legHoles[t].col, p.legHoles[t].row, lang)}`);
     steps.push({
       id: `place-${c.id}`,
       kind: 'place',
       componentId: c.id,
       text: legs.length
-        ? `Empuja las patitas de ${c.id}${c.value ? ` (${c.value})` : ''}: ${legs.join(' · ')}.`
-        : `Deja ${c.id}${c.value ? ` (${c.value})` : ''} apoyado en su zona; sus cables salen de los terminales de arriba (+/−).`,
+        ? en
+          ? `Push the legs of ${c.id}${c.value ? ` (${c.value})` : ''}: ${legs.join(' · ')}.`
+          : `Empuja las patitas de ${c.id}${c.value ? ` (${c.value})` : ''}: ${legs.join(' · ')}.`
+        : en
+          ? `Leave ${c.id}${c.value ? ` (${c.value})` : ''} resting in its zone; its wires come out of the top terminals (+/−).`
+          : `Deja ${c.id}${c.value ? ` (${c.value})` : ''} apoyado en su zona; sus cables salen de los terminales de arriba (+/−).`,
     });
   }
 
@@ -601,8 +642,12 @@ export function makeSteps(spec: CircuitSpec, placed: Placement): AssemblyStep[] 
       kind: 'wire',
       connectionId: w.id,
       text: j.internal
-        ? `Sin cable: ${endpointLabel(spec, w.from)} (${j.from.label}) y ${endpointLabel(spec, w.to)} (${j.to.label}) ya se conectan dentro de la protoboard.`
-        : `Cable${color}: pincha un extremo en ${j.from.hole ? `${j.from.label} (hueco libre junto a ${endpointLabel(spec, w.from)})` : j.from.label} y el otro en ${j.to.hole ? `${j.to.label} (hueco libre junto a ${endpointLabel(spec, w.to)})` : j.to.label}.`,
+        ? en
+          ? `No wire needed: ${endpointLabel(spec, w.from)} (${j.from.label}) and ${endpointLabel(spec, w.to)} (${j.to.label}) already connect inside the breadboard.`
+          : `Sin cable: ${endpointLabel(spec, w.from)} (${j.from.label}) y ${endpointLabel(spec, w.to)} (${j.to.label}) ya se conectan dentro de la protoboard.`
+        : en
+          ? `Wire${color}: plug one end into ${j.from.hole ? `${j.from.label} (free hole next to ${endpointLabel(spec, w.from)})` : j.from.label} and the other into ${j.to.hole ? `${j.to.label} (free hole next to ${endpointLabel(spec, w.to)})` : j.to.label}.`
+          : `Cable${color}: pincha un extremo en ${j.from.hole ? `${j.from.label} (hueco libre junto a ${endpointLabel(spec, w.from)})` : j.from.label} y el otro en ${j.to.hole ? `${j.to.label} (hueco libre junto a ${endpointLabel(spec, w.to)})` : j.to.label}.`,
     });
   }
   return steps;

@@ -75,7 +75,8 @@ function valuePatchFor(comp: CircuitComponent, value: string): Partial<CircuitCo
     }
     case 'battery-9v':
     case 'battery-aa':
-    case 'arduino-uno': {
+    case 'arduino-uno':
+    case 'arduino-nano': {
       if (volts === undefined) return null;
       return { value: formatVolts(volts), volts, ohms: undefined };
     }
@@ -146,7 +147,7 @@ function normalizeEndpoint(
       if (g) return make(g, 'GND');
     }
     if (['VCC', '5V', '+', 'POS'].includes(up)) {
-      const src = spec.components.find((c) => ['battery-9v', 'battery-aa', 'arduino-uno'].includes(c.type));
+      const src = spec.components.find((c) => ['battery-9v', 'battery-aa', 'arduino-uno', 'arduino-nano'].includes(c.type));
       if (src) return make(src);
     }
     return null;

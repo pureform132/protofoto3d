@@ -1,12 +1,37 @@
 // Utilidades compartidas para las funciones de servidor (las claves viven SOLO aquí, en el servidor).
 //
-// Único proveedor: Google AI Studio / Gemini (REST nativo) con visión,
-// modelo gemini-3.5-flash-lite. Sin respaldos de otros proveedores.
+// Cadena de proveedores con visión (en este orden, según disponibilidad de clave):
+//  1) NVIDIA qwen/qwen4-35b-a3b (VLM confirmado en el catálogo de NVIDIA)
+//  2) NVIDIA nvidia/nemotron-3-nano-omni-30b-a3b-reasoning (omni con visión)
+//  3) Google AI Studio / Gemini (GEMINI_MODEL, por defecto gemini-helium)
+// Cada intento tiene su propio timeout y el total respeta el límite de la función.
 
 export function geminiConfig() {
   const apiKey = process.env.GEMINI_API_KEY || process.env.AI_API_KEY || '';
-  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const model = process.env.GEMINI_MODEL || 'gemini-helium';
   return { apiKey, model };
+}
+
+function trimSlash(u) {
+  return String(u || '').replace(/\/+$/, '');
+}
+
+function endpointFor(base) {
+  const b = trimSlash(base);
+  return b.endsWith('/chat/completions') ? b : `${b}/chat/completions`;
+}
+
+export function nvidiaConfig() {
+  const apiKey = process.env.NVIDIA_API_KEY || process.env.AI_FALLBACK_API_KEY || '';
+  const base = process.env.NVIDIA_BASE_URL || process.env.AI_FALLBACK_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+  const model = process.env.NVIDIA_MODEL || 'qwen/qwen4-35b-a3b';
+  return { apiKey, endpoint: endpointFor(base), model, base };
+}
+
+export function nemotronConfig() {
+  const base = nvidiaConfig();
+  const model = process.env.NVIDIA_VISION_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+  return { ...base, model };
 }
 
 export async function readJsonBody(req) {
@@ -97,13 +122,54 @@ async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, think
   }
 }
 
-export async function callChat(messages, opts = {}) {
-  const gemini = geminiConfig();
-  if (!gemini.apiKey) {
-    const err = new Error('AI_NOT_CONFIGURED');
-    err.code = 'AI_NOT_CONFIGURED';
+async function callOpenAICompat(cfg, messages, { timeoutMs = 25000, maxTokens = 1600 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const body = {
+      model: cfg.model,
+      messages,
+      stream: false,
+      temperature: 0.15,
+      max_tokens: maxTokens,
+    };
+    // Nemotron Omni: apagar el razonamiento por defecto para respuestas cortas/directas.
+    if (/nemotron-3-nano-omni/i.test(cfg.model)) {
+      body.chat_template_kwargs = { enable_thinking: false };
+    }
+    const res = await fetch(cfg.endpoint, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      const err = new Error(`Proveedor IA respondió ${res.status}`);
+      err.status = res.status;
+      err.detail = text.slice(0, 600);
+      throw err;
+    }
+    const data = JSON.parse(text);
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content === 'string' && content.trim()) return content;
+    if (Array.isArray(content)) {
+      const joined = content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\n');
+      if (joined.trim()) return joined;
+    }
+    const err = new Error('El proveedor no devolvió texto');
+    err.status = 502;
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function callGeminiWithRetries(messages, opts) {
   // Effort medio: suficiente para entender el circuito sin disparar la latencia.
   const base = { thinkingLevel: 'medium', ...opts };
   try {
@@ -116,6 +182,71 @@ export async function callChat(messages, opts = {}) {
     if (!retriable) throw err;
     return callGemini(messages, { ...base, json: false });
   }
+}
+
+export async function callChatWithMeta(messages, opts = {}) {
+  const started = Date.now();
+  const BUDGET_MS = 52000;
+  const attempts = [];
+
+  const nv = nvidiaConfig();
+  if (nv.apiKey) {
+    attempts.push({
+      provider: 'nvidia',
+      model: nv.model,
+      run: (timeoutMs) => callOpenAICompat(nv, messages, { ...opts, timeoutMs }),
+    });
+    const nem = nemotronConfig();
+    if (nem.model !== nv.model) {
+      attempts.push({
+        provider: 'nvidia',
+        model: nem.model,
+        run: (timeoutMs) => callOpenAICompat(nem, messages, { ...opts, timeoutMs }),
+      });
+    }
+  }
+
+  const gemini = geminiConfig();
+  if (gemini.apiKey) {
+    attempts.push({
+      provider: 'gemini',
+      model: gemini.model,
+      run: (timeoutMs) => callGeminiWithRetries(messages, { ...opts, timeoutMs }),
+    });
+  }
+
+  if (!attempts.length) {
+    const err = new Error('AI_NOT_CONFIGURED');
+    err.code = 'AI_NOT_CONFIGURED';
+    throw err;
+  }
+
+  let lastErr = null;
+  const tried = [];
+  for (const attempt of attempts) {
+    const remaining = BUDGET_MS - (Date.now() - started);
+    if (remaining < 8000) break;
+    const timeoutMs = Math.min(opts.timeoutMs ?? 25000, remaining);
+    try {
+      const text = await attempt.run(timeoutMs);
+      return { text, provider: attempt.provider, model: attempt.model };
+    } catch (err) {
+      lastErr = err;
+      tried.push(`${attempt.provider}/${attempt.model}:${err.status ?? err.name ?? 'error'}`);
+    }
+  }
+  if (lastErr) {
+    lastErr.attempts = tried.join(' | ');
+    throw lastErr;
+  }
+  const err = new Error('AI_NOT_CONFIGURED');
+  err.code = 'AI_NOT_CONFIGURED';
+  throw err;
+}
+
+export async function callChat(messages, opts = {}) {
+  const { text } = await callChatWithMeta(messages, opts);
+  return text;
 }
 
 /** Primer objeto JSON balanceado, respetando strings y escapes (ignora llaves en ```cpp). */

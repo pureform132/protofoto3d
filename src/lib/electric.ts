@@ -3,7 +3,7 @@ import type { CircuitComponent, CircuitConnection, CircuitSpec, ComponentType } 
 export const COMPONENT_TYPES: ComponentType[] = [
   'resistor', 'led', 'diode', 'capacitor-electrolytic', 'capacitor-ceramic',
   'battery-9v', 'battery-aa', 'pushbutton', 'potentiometer', 'slide-switch',
-  'arduino-uno', 'chip-dip', 'transistor', 'relay', 'buzzer',
+  'arduino-uno', 'arduino-nano', 'chip-dip', 'transistor', 'relay', 'buzzer',
   'dc-motor', 'servo', 'ultrasonic', 'lcd1602', 'seven-segment',
   'ldr', 'rgb-led', 'mosfet-module', 'piezo-disc', 'ds18b20',
   'protoboard', 'generic',
@@ -21,6 +21,7 @@ export const COMPONENT_LABELS: Record<ComponentType, string> = {
   potentiometer: 'Potenciómetro',
   'slide-switch': 'Interruptor',
   'arduino-uno': 'Arduino Uno',
+  'arduino-nano': 'Arduino Nano',
   'chip-dip': 'Chip DIP',
   transistor: 'Transistor',
   relay: 'Relé',
@@ -42,7 +43,7 @@ export const COMPONENT_LABELS: Record<ComponentType, string> = {
 export const COMPONENT_PREFIX: Record<ComponentType, string> = {
   resistor: 'R', led: 'D', diode: 'D', 'capacitor-electrolytic': 'C', 'capacitor-ceramic': 'C',
   'battery-9v': 'BAT', 'battery-aa': 'BAT', pushbutton: 'SW', potentiometer: 'RP',
-  'slide-switch': 'SW', 'arduino-uno': 'U', 'chip-dip': 'U', transistor: 'Q', relay: 'RLY',
+  'slide-switch': 'SW', 'arduino-uno': 'U', 'arduino-nano': 'U', 'chip-dip': 'U', transistor: 'Q', relay: 'RLY',
   buzzer: 'BZ', 'dc-motor': 'M', servo: 'SV', ultrasonic: 'US', lcd1602: 'DISP',
   'seven-segment': 'DISP', ldr: 'LDR', 'rgb-led': 'RGB', 'mosfet-module': 'MOS',
   'piezo-disc': 'PZ', ds18b20: 'U', protoboard: 'PB', generic: 'X',
@@ -56,6 +57,11 @@ export function terminalsFor(type: ComponentType): string[] {
     case 'battery-9v': case 'battery-aa': return ['pos', 'neg'];
     case 'potentiometer': return ['1', '2', '3'];
     case 'arduino-uno': return ['5V', 'GND', 'D2', 'D13'];
+    // Nano: pines numerados como en la placa real (potencia/analógicos a un lado, D2–D13 al otro)
+    case 'arduino-nano': return [
+      '5V', 'GND', 'VIN', '3V3', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7',
+      'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13',
+    ];
     case 'chip-dip': return ['1', '2', '3', '4', '5', '6', '7', '8'];
     case 'transistor': return ['C', 'B', 'E'];
     case 'relay': return ['VCC', 'GND', 'IN'];
@@ -144,6 +150,7 @@ const TYPE_ALIASES: Record<string, ComponentType> = {
   potentiometer: 'potentiometer', potenciometro: 'potentiometer', pot: 'potentiometer',
   interruptor: 'slide-switch', switch: 'slide-switch', slide_switch: 'slide-switch',
   arduino: 'arduino-uno', arduino_uno: 'arduino-uno', uno: 'arduino-uno',
+  nano: 'arduino-nano', arduino_nano: 'arduino-nano', nanoboard: 'arduino-nano',
   chip: 'chip-dip', ic: 'chip-dip', dip8: 'chip-dip', '555': 'chip-dip',
   transistor: 'transistor', relay: 'relay', rele: 'relay', buzzer: 'buzzer', zumbador: 'buzzer',
   motor: 'dc-motor', dc_motor: 'dc-motor', moto: 'dc-motor',
@@ -203,6 +210,7 @@ export function defaultComponent(type: ComponentType, existing: CircuitComponent
     case 'battery-9v': return { ...base, value: '9V', volts: 9 };
     case 'battery-aa': return { ...base, value: '1.5V', volts: 1.5 };
     case 'arduino-uno': return { ...base, value: '5V', volts: 5 };
+    case 'arduino-nano': return { ...base, value: '5V', volts: 5 };
     case 'potentiometer': return { ...base, value: '10 kΩ', ohms: 10000 };
     case 'ldr': return { ...base, value: 'LDR', ohms: 10000 };
     case 'rgb-led': return { ...base, value: 'RGB', vf: 2 };
@@ -254,6 +262,9 @@ export function normalizeCircuit(raw: any): CircuitSpec {
       } else if (/aa|pila|1\.5/.test(txt)) {
         comp.type = 'battery-aa';
         comp.volts = comp.volts ?? 1.5;
+      } else if (/nano/.test(txt)) {
+        comp.type = 'arduino-nano';
+        comp.volts = comp.volts ?? 5;
       } else if (/5v|usb|arduino/.test(txt)) {
         comp.type = 'arduino-uno';
         comp.volts = comp.volts ?? 5;
@@ -278,7 +289,7 @@ export function normalizeCircuit(raw: any): CircuitSpec {
         return g ? `${g.id}.GND` : s;
       }
       if (up === 'VCC' || up === '5V' || up === '+' || up === 'POS') {
-        const src = components.find((c) => ['battery-9v', 'battery-aa', 'arduino-uno'].includes(c.type));
+        const src = components.find((c) => ['battery-9v', 'battery-aa', 'arduino-uno', 'arduino-nano'].includes(c.type));
         if (src) return `${src.id}.${terminalsFor(src.type)[0]}`;
       }
       return s;

@@ -26,6 +26,7 @@ const TYPE_WORDS: [RegExp, ComponentType][] = [
   [/\b(potenciometro)\b/, 'potentiometer'],
   [/\b(interruptor deslizante)\b/, 'slide-switch'],
   [/\b(interruptor|switch)\b/, 'slide-switch'],
+  [/\b(nano)\b/, 'arduino-nano'],
   [/\b(arduino)\b/, 'arduino-uno'],
   [/\b(chip|circuito integrado|555|dip)\b/, 'chip-dip'],
   [/\b(transistor)\b/, 'transistor'],
