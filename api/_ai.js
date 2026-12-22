@@ -149,8 +149,8 @@ async function callOpenAICompat(cfg, messages, { timeoutMs = 25000, maxTokens = 
       temperature: 0.15,
       max_tokens: maxTokens,
     };
-    // Nemotron Omni: apagar el razonamiento por defecto para respuestas cortas/directas.
-    if (/nemotron-3-nano-omni/i.test(cfg.model)) {
+    // Qwen4 y Nemotron Omni: apagar el razonamiento por defecto (respuestas directas y rápidas).
+    if (/qwen/i.test(cfg.model) || /nemotron-3-nano-omni/i.test(cfg.model)) {
       body.chat_template_kwargs = { enable_thinking: false };
     }
     const res = await fetch(cfg.endpoint, {
@@ -216,6 +216,7 @@ export async function callChatWithMeta(messages, opts = {}) {
     attempts.push({
       provider: 'nvidia',
       model: nv.model,
+      capMs: 15000,
       run: (timeoutMs) => callOpenAICompat(nv, messages, { ...opts, timeoutMs }),
     });
     const nem = nemotronConfig();
@@ -223,6 +224,7 @@ export async function callChatWithMeta(messages, opts = {}) {
       attempts.push({
         provider: 'nvidia',
         model: nem.model,
+        capMs: 12000,
         run: (timeoutMs) => callOpenAICompat(nem, messages, { ...opts, timeoutMs }),
       });
     }
@@ -250,9 +252,9 @@ export async function callChatWithMeta(messages, opts = {}) {
     const remaining = BUDGET_MS - (Date.now() - started);
     if (remaining < 8000) break;
     // El último intento usa TODO el presupuesto restante (la visión puede tardar);
-    // los anteriores se cortan pronto para no comerse el tiempo de la cadena.
+    // los anteriores tienen tope propio para no comerse el tiempo de la cadena.
     const isLast = i === attempts.length - 1;
-    const timeoutMs = isLast ? remaining : Math.min(20000, remaining);
+    const timeoutMs = isLast ? remaining : Math.min(attempt.capMs ?? 15000, remaining);
     try {
       const text = await attempt.run(timeoutMs);
       return { text, provider: attempt.provider, model: attempt.model, attempts: tried.join(' | ') || undefined };

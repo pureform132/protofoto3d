@@ -84,7 +84,7 @@ export default async function handler(req, res) {
       return sendJson(res, 503, { error: 'La IA no está configurada en el servidor (falta AI_API_KEY en Vercel). Puedes probar el circuito ejemplo o armarlo a mano.', code: 'AI_NOT_CONFIGURED' });
     }
     if (err.name === 'AbortError') {
-      return sendJson(res, 504, { error: 'La IA tardó demasiado. Intenta con una foto más clara y recortada.' });
+      return sendJson(res, 504, { error: 'La IA tardó demasiado. Intenta con una foto más clara y recortada.', providerAttempts: err.attempts || undefined });
     }
     return sendJson(res, 502, { error: 'El proveedor de IA devolvió un error.', providerStatus: err.status || null, providerAttempts: err.attempts || undefined, detail: err.detail || undefined });
   }

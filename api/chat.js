@@ -53,7 +53,7 @@ export default async function handler(req, res) {
     if (err.code === 'AI_NOT_CONFIGURED' || err.message === 'AI_NOT_CONFIGURED') {
       return sendJson(res, 503, { error: 'Chat IA no configurado en el servidor.', code: 'AI_NOT_CONFIGURED' });
     }
-    return sendJson(res, 502, { error: 'No pude consultar a la IA en este momento.' });
+    return sendJson(res, 502, { error: 'No pude consultar a la IA en este momento.', providerAttempts: err.attempts || undefined });
   }
 
   const parsed = extractJson(raw);
