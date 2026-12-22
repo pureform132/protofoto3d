@@ -105,8 +105,17 @@ export async function callChat(messages, opts = {}) {
     throw err;
   }
   // Effort medio: suficiente para entender el circuito sin disparar la latencia.
-  // JSON nativo: chat y analyze esperan un objeto JSON válido.
-  return callGemini(messages, { thinkingLevel: 'medium', json: true, ...opts });
+  const base = { thinkingLevel: 'medium', ...opts };
+  try {
+    // JSON nativo: chat y analyze esperan un objeto JSON válido.
+    return await callGemini(messages, { ...base, json: true });
+  } catch (err) {
+    // Si el modelo no soporta el modo JSON (400/404/422), se reintenta en texto;
+    // extractJson() ya tolera cercas y prosa alrededor del objeto.
+    const retriable = !err.name?.includes('Abort') && [400, 404, 422].includes(err.status);
+    if (!retriable) throw err;
+    return callGemini(messages, { ...base, json: false });
+  }
 }
 
 /** Primer objeto JSON balanceado, respetando strings y escapes (ignora llaves en ```cpp). */
