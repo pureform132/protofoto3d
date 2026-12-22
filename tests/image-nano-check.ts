@@ -28,7 +28,7 @@ const res = await fetch(`${BASE}/api/analyze`, {
 });
 const data: any = await res.json().catch(() => ({}));
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
-check('analyze responde 200', res.ok && !!data.circuit, `HTTP ${res.status} en ${secs}s · provider=${data.provider ?? '?'} model=${data.model ?? '?'}${data.providerAttempts ? ` attempts=${data.providerAttempts}` : ''}${res.ok ? '' : ` error=${data?.error ?? ''}`}`);
+check('analyze responde 200', res.ok && !!data.circuit, `HTTP ${res.status} en ${secs}s · provider=${data.provider ?? '?'} model=${data.model ?? '?'}${data.attempts ? ` intentosPrevios=${data.attempts}` : ''}${data.providerAttempts ? ` attempts=${data.providerAttempts}` : ''}${res.ok ? '' : ` error=${data?.error ?? ''}`}`);
 if (!res.ok || !data.circuit) {
   console.log('\nTOTAL: fails=' + fails);
   process.exit(1);

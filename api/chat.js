@@ -39,6 +39,7 @@ export default async function handler(req, res) {
   let raw;
   let provider = null;
   let model = null;
+  let attempts = undefined;
   try {
     const meta = await callChatWithMeta([
       { role: 'system', content: system },
@@ -47,6 +48,7 @@ export default async function handler(req, res) {
     raw = meta.text;
     provider = meta.provider;
     model = meta.model;
+    attempts = meta.attempts;
   } catch (err) {
     if (err.code === 'AI_NOT_CONFIGURED' || err.message === 'AI_NOT_CONFIGURED') {
       return sendJson(res, 503, { error: 'Chat IA no configurado en el servidor.', code: 'AI_NOT_CONFIGURED' });
@@ -56,9 +58,9 @@ export default async function handler(req, res) {
 
   const parsed = extractJson(raw);
   if (!parsed || typeof parsed !== 'object') {
-    return sendJson(res, 200, { answer: String(raw || '').trim(), actions: [], provider, model });
+    return sendJson(res, 200, { answer: String(raw || '').trim(), actions: [], provider, model, attempts });
   }
   const answer = String(parsed.answer || '').trim();
   const actions = Array.isArray(parsed.actions) ? parsed.actions : [];
-  return sendJson(res, 200, { answer, actions, provider, model });
+  return sendJson(res, 200, { answer, actions, provider, model, attempts });
 }

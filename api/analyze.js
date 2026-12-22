@@ -63,6 +63,7 @@ export default async function handler(req, res) {
   let raw;
   let provider = null;
   let model = null;
+  let attempts = undefined;
   try {
     const meta = await callChatWithMeta([
       { role: 'system', content: 'Responde únicamente con JSON válido.' },
@@ -73,10 +74,11 @@ export default async function handler(req, res) {
           { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } },
         ],
       },
-    ], { maxTokens: 2500, thinkingLevel: 'medium' });
+    ], { maxTokens: 2500, thinkingLevel: 'low' });
     raw = meta.text;
     provider = meta.provider;
     model = meta.model;
+    attempts = meta.attempts;
   } catch (err) {
     if (err.code === 'AI_NOT_CONFIGURED' || err.message === 'AI_NOT_CONFIGURED') {
       return sendJson(res, 503, { error: 'La IA no está configurada en el servidor (falta AI_API_KEY en Vercel). Puedes probar el circuito ejemplo o armarlo a mano.', code: 'AI_NOT_CONFIGURED' });
@@ -91,5 +93,5 @@ export default async function handler(req, res) {
   if (!circuit || !Array.isArray(circuit.components) || circuit.components.length === 0) {
     return sendJson(res, 502, { error: 'La IA no pudo leer un circuito válido en la imagen. Prueba con más luz, de frente y con el circuito ocupando la mayor parte de la foto.' });
   }
-  return sendJson(res, 200, { circuit, provider, model });
+  return sendJson(res, 200, { circuit, provider, model, attempts });
 }

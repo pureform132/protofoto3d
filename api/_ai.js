@@ -186,7 +186,7 @@ async function callGeminiWithRetries(messages, opts) {
 
 export async function callChatWithMeta(messages, opts = {}) {
   const started = Date.now();
-  const BUDGET_MS = 52000;
+  const BUDGET_MS = 54000;
   const attempts = [];
 
   const nv = nvidiaConfig();
@@ -223,13 +223,17 @@ export async function callChatWithMeta(messages, opts = {}) {
 
   let lastErr = null;
   const tried = [];
-  for (const attempt of attempts) {
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
     const remaining = BUDGET_MS - (Date.now() - started);
     if (remaining < 8000) break;
-    const timeoutMs = Math.min(opts.timeoutMs ?? 25000, remaining);
+    // El último intento usa TODO el presupuesto restante (la visión puede tardar);
+    // los anteriores se cortan pronto para no comerse el tiempo de la cadena.
+    const isLast = i === attempts.length - 1;
+    const timeoutMs = isLast ? remaining : Math.min(20000, remaining);
     try {
       const text = await attempt.run(timeoutMs);
-      return { text, provider: attempt.provider, model: attempt.model };
+      return { text, provider: attempt.provider, model: attempt.model, attempts: tried.join(' | ') || undefined };
     } catch (err) {
       lastErr = err;
       tried.push(`${attempt.provider}/${attempt.model}:${err.status ?? err.name ?? 'error'}`);
