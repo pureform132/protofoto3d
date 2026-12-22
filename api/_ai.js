@@ -146,7 +146,8 @@ async function callOpenAICompat(cfg, messages, { timeoutMs = 25000, maxTokens = 
       model: cfg.model,
       messages: toOpenAICompatMessages(messages),
       stream: false,
-      temperature: 0.15,
+      // Los endpoints alojados de estos modelos de razonamiento exigen temperature=1.
+      temperature: 1,
       max_tokens: maxTokens,
     };
     // Qwen4 y Nemotron Omni: apagar el razonamiento por defecto (respuestas directas y rápidas).
