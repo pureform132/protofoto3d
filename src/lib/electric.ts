@@ -40,6 +40,37 @@ export const COMPONENT_LABELS: Record<ComponentType, string> = {
   generic: 'Componente',
 };
 
+export const COMPONENT_LABELS_EN: Record<ComponentType, string> = {
+  resistor: 'Resistor',
+  led: 'LED',
+  diode: 'Diode',
+  'capacitor-electrolytic': 'Electrolytic capacitor',
+  'capacitor-ceramic': 'Ceramic capacitor',
+  'battery-9v': '9V battery',
+  'battery-aa': 'AA battery',
+  pushbutton: 'Pushbutton',
+  potentiometer: 'Potentiometer',
+  'slide-switch': 'Slide switch',
+  'arduino-uno': 'Arduino Uno',
+  'arduino-nano': 'Arduino Nano',
+  'chip-dip': 'DIP chip',
+  transistor: 'Transistor',
+  relay: 'Relay',
+  buzzer: 'Buzzer',
+  'dc-motor': 'DC motor',
+  servo: 'Servo',
+  ultrasonic: 'Ultrasonic sensor',
+  lcd1602: 'LCD 16x2 display',
+  'seven-segment': '7-segment display',
+  ldr: 'Photoresistor (LDR)',
+  'rgb-led': 'RGB LED',
+  'mosfet-module': 'MOSFET module',
+  'piezo-disc': 'Piezo disc',
+  ds18b20: 'DS18B20 sensor',
+  protoboard: 'Breadboard',
+  generic: 'Component',
+};
+
 export const COMPONENT_PREFIX: Record<ComponentType, string> = {
   resistor: 'R', led: 'D', diode: 'D', 'capacitor-electrolytic': 'C', 'capacitor-ceramic': 'C',
   'battery-9v': 'BAT', 'battery-aa': 'BAT', pushbutton: 'SW', potentiometer: 'RP',

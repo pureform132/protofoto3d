@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import type { CircuitComponent, CircuitSpec, ComponentType, SolveResult } from './types';
 import {
-  COMPONENT_LABELS, COMPONENT_TYPES, allTerminals, defaultComponent, endpointLabel,
+  COMPONENT_LABELS, COMPONENT_LABELS_EN, COMPONENT_TYPES, allTerminals, defaultComponent, endpointLabel,
   formatCurrent, formatOhms, formatPower, formatVolts, friendlyTerminal, nextComponentId,
   normalizeCircuit, parseEndpoint, parseOhms, parseVolts, terminalsFor,
 } from './lib/electric';
@@ -168,6 +168,7 @@ export default function App() {
   const [lang, setLang] = useState<'es' | 'en'>('es');
   const en = lang === 'en';
   const agentMsgs = en ? AGENT_MSGS_EN : AGENT_MSGS;
+  const compLabel = (t: ComponentType) => (en ? COMPONENT_LABELS_EN[t] : COMPONENT_LABELS[t]);
   const [tourIndex, setTourIndex] = useState<number | null>(null);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const [addType, setAddType] = useState<ComponentType>('resistor');
@@ -426,7 +427,7 @@ export default function App() {
   function addComponent() {
     const comp = defaultComponent(addType, spec.components);
     const id = nextComponentId(addType, spec.components);
-    setSpec((s) => ({ ...s, components: [...s.components, { ...comp, id, name: `${COMPONENT_LABELS[addType]} ${id}` }] }));
+    setSpec((s) => ({ ...s, components: [...s.components, { ...comp, id, name: `${compLabel(addType)} ${id}` }] }));
     setSelectedComp(id);
   }
 
@@ -908,7 +909,7 @@ export default function App() {
                 <div key={c.id} className={`compCard ${active ? 'active' : ''}`} onClick={() => { setSelectedComp(c.id); setSelectedConn(null); }}>
                   <div className="compTop">
                     <span className="compId">{c.id}</span>
-                    <span className="compType">{COMPONENT_LABELS[c.type]}</span>
+                    <span className="compType">{compLabel(c.type)}</span>
                     {c.confidence && c.confidence !== 'alta' && (
                       <span className={`confBadge ${c.confidence}`}>{c.confidence === 'baja' ? 'Revisa este valor' : 'Valor dudoso'}</span>
                     )}
@@ -926,7 +927,7 @@ export default function App() {
                       <span>Tipo</span>
                       <select className="textInput small" value={c.type} onClick={(e) => e.stopPropagation()}
                         onChange={(e) => changeCompType(c, e.target.value as ComponentType)}>
-                        {COMPONENT_TYPES.map((t) => <option key={t} value={t}>{COMPONENT_LABELS[t]}</option>)}
+                        {COMPONENT_TYPES.map((t) => <option key={t} value={t}>{compLabel(t)}</option>)}
                       </select>
                     </label>
                     <label>
@@ -953,7 +954,7 @@ export default function App() {
 
           <div className="addRow">
             <select className="textInput" value={addType} onChange={(e) => setAddType(e.target.value as ComponentType)} aria-label="Tipo a agregar">
-              {COMPONENT_TYPES.map((t) => <option key={t} value={t}>{COMPONENT_LABELS[t]}</option>)}
+              {COMPONENT_TYPES.map((t) => <option key={t} value={t}>{compLabel(t)}</option>)}
             </select>
             <button type="button" className="btnGhost" onClick={addComponent}><Plus size={17} /> Agregar</button>
           </div>

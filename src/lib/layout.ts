@@ -625,7 +625,18 @@ function labelEn(s: string): string {
     .replace('riel − de abajo', 'bottom − rail')
     .replace('riel + de abajo', 'bottom + rail')
     .replace(/columna (\d+), fila ([a-j])/, 'column $1, row $2')
-    .replace('pata de ', 'pin of ');
+    .replace('pata de ', 'pin of ')
+    .replace('tierra (GND)', 'ground (GND)')
+    .replace('alimentación (VCC)', 'power (VCC)')
+    .replace('ánodo (+)', 'anode (+)')
+    .replace('cátodo (−)', 'cathode (−)')
+    .replace('positivo (+)', 'positive (+)')
+    .replace('negativo (−)', 'negative (−)')
+    .replace('señal', 'signal')
+    .replace('entrada IN', 'input (IN)')
+    .replace('colector (C)', 'collector (C)')
+    .replace('emisor (E)', 'emitter (E)')
+    .replace('común (COM)', 'common (COM)');
 }
 
 export function makeSteps(spec: CircuitSpec, placed: Placement, lang: 'es' | 'en' = 'es'): AssemblyStep[] {
