@@ -146,14 +146,12 @@ async function callOpenAICompat(cfg, messages, { timeoutMs = 25000, maxTokens = 
       model: cfg.model,
       messages: toOpenAICompatMessages(messages),
       stream: false,
-      // Los endpoints alojados de estos modelos de razonamiento exigen temperature=1.
+      // Los endpoints alojados de estos modelos de razonamiento exigen temperature=1
+      // y NO permiten apagar el thinking (la respuesta final viene en content).
       temperature: 1,
-      max_tokens: maxTokens,
+      // El razonamiento cuenta dentro de max_tokens: dar margen extra.
+      max_tokens: maxTokens + 3000,
     };
-    // Qwen4 y Nemotron Omni: apagar el razonamiento por defecto (respuestas directas y rápidas).
-    if (/qwen/i.test(cfg.model) || /nemotron-3-nano-omni/i.test(cfg.model)) {
-      body.chat_template_kwargs = { enable_thinking: false };
-    }
     const res = await fetch(cfg.endpoint, {
       method: 'POST',
       signal: ctrl.signal,
@@ -217,7 +215,7 @@ export async function callChatWithMeta(messages, opts = {}) {
     attempts.push({
       provider: 'nvidia',
       model: nv.model,
-      capMs: 15000,
+      capMs: 20000,
       run: (timeoutMs) => callOpenAICompat(nv, messages, { ...opts, timeoutMs }),
     });
     const nem = nemotronConfig();
