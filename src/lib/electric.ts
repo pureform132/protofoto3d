@@ -64,7 +64,7 @@ export function terminalsFor(type: ComponentType): string[] {
     ];
     case 'chip-dip': return ['1', '2', '3', '4', '5', '6', '7', '8'];
     case 'transistor': return ['C', 'B', 'E'];
-    case 'relay': return ['VCC', 'GND', 'IN'];
+    case 'relay': return ['VCC', 'GND', 'IN', 'COM', 'NO', 'NC'];
     case 'buzzer': return ['+', '-'];
     case 'dc-motor': return ['+', '-'];
     case 'servo': return ['VCC', 'GND', 'SIG'];
@@ -302,7 +302,17 @@ export function normalizeCircuit(raw: any): CircuitSpec {
     let t = terms.find((x) => x.toLowerCase() === tl) ?? terminal;
     if (!terms.some((x) => x.toLowerCase() === tl)) {
       // Terminales genéricos (pos/neg) sobre tipos ya tipados: mapear al primer/segundo terminal real
-      if (['pos', '+', 'positivo', 'plus', 'vcc', '5v'].includes(tl)) t = terms[0];
+      if (tl === 'vin') t = terms.includes('VIN') ? 'VIN' : terms.includes('VCC') ? 'VCC' : terms[0];
+      else if (['out', 'out+', 'salida', 'output'].includes(tl)) {
+        t = terms.includes('OUT+') ? 'OUT+'
+          : terms.includes('NO') ? 'NO'
+          : comp.type === 'potentiometer' ? '2'
+          : terms.includes('SIG') ? 'SIG'
+          : terms[0];
+      }
+      else if (tl === 'out-') t = terms.includes('OUT-') ? 'OUT-' : terms[0];
+      else if (['no', 'com', 'comun', 'nc'].includes(tl) && terms.includes(tl.toUpperCase())) t = tl.toUpperCase();
+      else if (['pos', '+', 'positivo', 'plus', 'vcc', '5v'].includes(tl)) t = terms[0];
       else if (['neg', '-', 'negativo', 'minus', 'gnd', 'tierra'].includes(tl)) t = terms[1] ?? terms[0];
     }
     return `${comp.id}.${t}`;

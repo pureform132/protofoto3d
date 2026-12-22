@@ -152,7 +152,10 @@ const DEFS: Record<string, CompDef> = {
     half: { x: 1.1, z: 1.3 },
   },
   relay: {
-    legs: [{ t: 'VCC', dx: -2, dz: 2.2 }, { t: 'GND', dx: 0, dz: 2.2 }, { t: 'IN', dx: 2, dz: 2.2 }],
+    legs: [
+      { t: 'VCC', dx: -2, dz: 2.2 }, { t: 'GND', dx: 0, dz: 2.2 }, { t: 'IN', dx: 2, dz: 2.2 },
+      { t: 'COM', dx: -2, dz: -1.8 }, { t: 'NO', dx: 0, dz: -1.8 }, { t: 'NC', dx: 2, dz: -1.8 },
+    ],
     half: { x: 2.9, z: 2.7 },
   },
   buzzer: { legs: [{ t: '+', dx: -1, dz: 1.4 }, { t: '-', dx: 1, dz: 1.4 }], half: { x: 2, z: 1.8 } },

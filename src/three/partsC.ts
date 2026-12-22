@@ -493,7 +493,7 @@ function buildTransistor(id: string, label: string): THREE.Group {
 }
 
 // ---------------------------------------------------------------------- Relé
-// Terminales VCC/GND/IN en x = -2 / 0 / +2, z = 2.2, con pines dorados.
+// Terminales VCC/GND/IN en x = -2 / 0 / +2, z = 2.2 y contactos COM/NO/NC en z = -1.8, con pines dorados.
 
 function buildRelay(id: string, label: string): THREE.Group {
   const group = new THREE.Group();
@@ -519,6 +519,19 @@ function buildRelay(id: string, label: string): THREE.Group {
   }
   for (const ex of [-1, 1]) {
     headerPinUp(group, ex, pcbTop + 0.24, 2.2);
+  }
+
+  // --- Tira de salida: contactos COM/NO/NC en el borde opuesto (z = -1.8)
+  box(group, 4.9, 0.28, 0.52, MAT.black, 0, pcbTop + 0.14, -1.8);
+  const relayOutTerminals: Array<{ name: string; x: number }> = [
+    { name: 'COM', x: -2 },
+    { name: 'NO', x: 0 },
+    { name: 'NC', x: 2 },
+  ];
+  for (const t of relayOutTerminals) {
+    headerPinUp(group, t.x, pcbTop + 0.28, -1.8);
+    pin(group, t.x, -1.8, pcbTop + 0.08, MAT.gold); // r=0.1 hasta y = -0.8
+    group.add(flatOnTop(makeTextPlane(t.name, 0.95, 0.32, 64), t.x, pcbTop + 0.012, -1.28));
   }
 
   // --- Caja del relé azul (izquierda)
