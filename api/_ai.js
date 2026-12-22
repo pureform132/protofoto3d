@@ -73,8 +73,9 @@ function toGeminiContents(messages) {
   return contents;
 }
 
-async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, thinkingLevel, json = false } = {}) {
-  const { apiKey, model } = geminiConfig();
+async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, thinkingLevel, json = false, model: modelOverride } = {}) {
+  const { apiKey, model: cfgModel } = geminiConfig();
+  const model = modelOverride || cfgModel;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -234,8 +235,17 @@ export async function callChatWithMeta(messages, opts = {}) {
     attempts.push({
       provider: 'gemini',
       model: gemini.model,
+      capMs: 18000,
       run: (timeoutMs) => callGeminiWithRetries(messages, { ...opts, timeoutMs }),
     });
+    // Respaldo confiable: si Helium está saturado (503) o tarda, Flash-Lite responde.
+    if (gemini.model !== 'gemini-3.5-flash-lite') {
+      attempts.push({
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        run: (timeoutMs) => callGeminiWithRetries(messages, { ...opts, timeoutMs, model: 'gemini-3.5-flash-lite' }),
+      });
+    }
   }
 
   if (!attempts.length) {
