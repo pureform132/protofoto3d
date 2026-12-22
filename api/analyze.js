@@ -89,9 +89,10 @@ export default async function handler(req, res) {
     return sendJson(res, 502, { error: 'El proveedor de IA devolvió un error.', providerStatus: err.status || null, providerAttempts: err.attempts || undefined, detail: err.detail || undefined });
   }
 
-  const circuit = extractJson(raw);
+  const parsed = extractJson(raw);
+  const circuit = parsed?.circuit ?? parsed;
   if (!circuit || !Array.isArray(circuit.components) || circuit.components.length === 0) {
-    return sendJson(res, 502, { error: 'La IA no pudo leer un circuito válido en la imagen. Prueba con más luz, de frente y con el circuito ocupando la mayor parte de la foto.' });
+    return sendJson(res, 502, { error: 'La IA no pudo leer un circuito válido en la imagen. Prueba con más luz, de frente y con el circuito ocupando la mayor parte de la foto.', provider, model, attempts, rawPreview: String(raw || '').slice(0, 800) });
   }
   return sendJson(res, 200, { circuit, provider, model, attempts });
 }
