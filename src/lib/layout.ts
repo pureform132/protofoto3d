@@ -607,6 +607,27 @@ function holeLabelFor(col: number, row: RowId, lang: 'es' | 'en'): string {
   }
 }
 
+function friendlyTerminalEn(t: string): string {
+  const map: Record<string, string> = {
+    '+': 'anode (+)', '-': 'cathode (−)', pos: 'positive (+)', neg: 'negative (−)',
+    anode: 'anode', cathode: 'cathode', GND: 'ground (GND)', '5V': '5V', VCC: 'power (VCC)',
+    SIG: 'signal', IN: 'input (IN)', TRIG: 'TRIG', ECHO: 'ECHO', SDA: 'SDA', SCL: 'SCL',
+    COM: 'common (COM)', C: 'collector (C)', B: 'base (B)', E: 'emitter (E)',
+  };
+  return map[t] ?? `pin ${t}`;
+}
+
+/** Traduce las etiquetas de agujero/pata (generadas en español) para los pasos en inglés. */
+function labelEn(s: string): string {
+  return s
+    .replace('riel + de arriba', 'top + rail')
+    .replace('riel − de arriba', 'top − rail')
+    .replace('riel − de abajo', 'bottom − rail')
+    .replace('riel + de abajo', 'bottom + rail')
+    .replace(/columna (\d+), fila ([a-j])/, 'column $1, row $2')
+    .replace('pata de ', 'pin of ');
+}
+
 export function makeSteps(spec: CircuitSpec, placed: Placement, lang: 'es' | 'en' = 'es'): AssemblyStep[] {
   const en = lang === 'en';
   const steps: AssemblyStep[] = [];
@@ -621,7 +642,7 @@ export function makeSteps(spec: CircuitSpec, placed: Placement, lang: 'es' | 'en
     const p = placed[c.id];
     const legs = terminalsFor(c.type)
       .filter((t) => p?.legHoles?.[t])
-      .map((t) => `${friendlyTerminal(t)} → ${holeLabelFor(p.legHoles[t].col, p.legHoles[t].row, lang)}`);
+      .map((t) => `${en ? friendlyTerminalEn(t) : friendlyTerminal(t)} → ${holeLabelFor(p.legHoles[t].col, p.legHoles[t].row, lang)}`);
     steps.push({
       id: `place-${c.id}`,
       kind: 'place',
@@ -646,10 +667,10 @@ export function makeSteps(spec: CircuitSpec, placed: Placement, lang: 'es' | 'en
       connectionId: w.id,
       text: j.internal
         ? en
-          ? `No wire needed: ${endpointLabel(spec, w.from)} (${j.from.label}) and ${endpointLabel(spec, w.to)} (${j.to.label}) already connect inside the breadboard.`
+          ? `No wire needed: ${endpointLabel(spec, w.from)} (${labelEn(j.from.label)}) and ${endpointLabel(spec, w.to)} (${labelEn(j.to.label)}) already connect inside the breadboard.`
           : `Sin cable: ${endpointLabel(spec, w.from)} (${j.from.label}) y ${endpointLabel(spec, w.to)} (${j.to.label}) ya se conectan dentro de la protoboard.`
         : en
-          ? `Wire${color}: plug one end into ${j.from.hole ? `${j.from.label} (free hole next to ${endpointLabel(spec, w.from)})` : j.from.label} and the other into ${j.to.hole ? `${j.to.label} (free hole next to ${endpointLabel(spec, w.to)})` : j.to.label}.`
+          ? `Wire${color}: plug one end into ${j.from.hole ? `${labelEn(j.from.label)} (free hole next to ${endpointLabel(spec, w.from)})` : labelEn(j.from.label)} and the other into ${j.to.hole ? `${labelEn(j.to.label)} (free hole next to ${endpointLabel(spec, w.to)})` : labelEn(j.to.label)}.`
           : `Cable${color}: pincha un extremo en ${j.from.hole ? `${j.from.label} (hueco libre junto a ${endpointLabel(spec, w.from)})` : j.from.label} y el otro en ${j.to.hole ? `${j.to.label} (hueco libre junto a ${endpointLabel(spec, w.to)})` : j.to.label}.`,
     });
   }
