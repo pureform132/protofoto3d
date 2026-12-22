@@ -68,7 +68,7 @@ export default async function handler(req, res) {
           { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } },
         ],
       },
-    ], { maxTokens: 6000 });
+    ], { maxTokens: 2500, thinkingLevel: 'medium' });
   } catch (err) {
     if (err.code === 'AI_NOT_CONFIGURED' || err.message === 'AI_NOT_CONFIGURED') {
       return sendJson(res, 503, { error: 'La IA no está configurada en el servidor (falta AI_API_KEY en Vercel). Puedes probar el circuito ejemplo o armarlo a mano.', code: 'AI_NOT_CONFIGURED' });

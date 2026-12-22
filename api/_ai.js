@@ -48,26 +48,35 @@ function toGeminiContents(messages) {
   return contents;
 }
 
-async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600 } = {}) {
+async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, thinkingLevel } = {}) {
   const { apiKey, model } = geminiConfig();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
+    const generationConfig = {
+      maxOutputTokens: maxTokens,
+      temperature: 0.15,
+      responseMimeType: 'text/plain',
+      ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+    };
+    const request = () => fetch(url, {
       method: 'POST',
       signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: toGeminiContents(messages),
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          temperature: 0.15,
-          responseMimeType: 'text/plain',
-        },
+        generationConfig,
       }),
     });
-    const text = await res.text();
+    let res = await request();
+    let text = await res.text();
+    // Si el modelo/API no conoce thinkingConfig, se reintenta sin él una vez.
+    if (!res.ok && res.status === 400 && generationConfig.thinkingConfig && /thinking/i.test(text)) {
+      delete generationConfig.thinkingConfig;
+      res = await request();
+      text = await res.text();
+    }
     if (!res.ok) {
       const err = new Error(`Gemini respondió ${res.status}`);
       err.status = res.status;
@@ -95,7 +104,8 @@ export async function callChat(messages, opts = {}) {
     err.code = 'AI_NOT_CONFIGURED';
     throw err;
   }
-  return callGemini(messages, opts);
+  // Effort medio: suficiente para entender el circuito sin disparar la latencia.
+  return callGemini(messages, { thinkingLevel: 'medium', ...opts });
 }
 
 export function extractJson(text) {

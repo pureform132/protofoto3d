@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -8,7 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { CircuitComponent, CircuitSpec, ComponentResult } from '../types';
 import { computeJumpers, terminalWorld, type Placement } from '../lib/layout';
 import { terminalsFor } from '../lib/electric';
-import { buildComponentProcedural } from './registry';
+import { buildComponent, buildComponentProcedural } from './registry';
 
 const WIRE_COLORS: Record<string, number> = {
   rojo: 0xef4444, red: 0xef4444, negro: 0x23272f, black: 0x23272f,
@@ -36,10 +37,13 @@ export class BreadboardScene {
   private bloomPass: UnrealBloomPass;
   private envTexture: THREE.Texture | null = null;
   private dynamic = new THREE.Group();
-  private poweredMats: THREE.MeshStandardMaterial[] = [];
+  private poweredMats: THREE.MeshToonMaterial[] = [];
   private glowSprites: { sprite: THREE.Sprite; base: number }[] = [];
   private flowMats: { mat: THREE.MeshStandardMaterial; phase: number }[] = [];
-  private heatMats: { mat: THREE.MeshStandardMaterial; base: number; phase: number }[] = [];
+  private heatMats: { mat: THREE.MeshToonMaterial; base: number; phase: number }[] = [];
+  private inkMaterial = new THREE.LineBasicMaterial({ color: 0x232a35, transparent: true, opacity: 0.92 });
+  private toonGradient: THREE.DataTexture;
+  private toonCache = new Map<THREE.Material, THREE.Material>();
   private compGroups = new Map<string, THREE.Group>();
   private wireMeshes = new Map<string, THREE.Mesh>();
   private glowTexture: THREE.CanvasTexture;
@@ -103,6 +107,7 @@ export class BreadboardScene {
     this.scene.add(fill);
 
     this.glowTexture = this.makeGlowTexture();
+    this.toonGradient = this.makeToonGradient();
     this.scene.add(this.buildBoard());
     this.scene.add(this.dynamic);
 
@@ -246,6 +251,69 @@ export class BreadboardScene {
     return new THREE.CanvasTexture(cv);
   }
 
+  /** Rampa de 4 tonos para el sombreado tipo dibujo animado. */
+  private makeToonGradient(): THREE.DataTexture {
+    const steps = new Uint8Array([95, 165, 225, 255]);
+    const tex = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /** Convierte un material estándar en toon conservando color, texturas y brillo. */
+  private toToon(m: THREE.Material): THREE.Material {
+    const cached = this.toonCache.get(m);
+    if (cached) return cached;
+    const std = m as THREE.MeshStandardMaterial;
+    if (!(std as any).isMeshStandardMaterial) return m;
+    const toon = new THREE.MeshToonMaterial({
+      color: std.color,
+      map: std.map,
+      gradientMap: this.toonGradient,
+      emissive: std.emissive,
+      emissiveMap: std.emissiveMap,
+      emissiveIntensity: std.emissiveIntensity,
+      normalMap: std.normalMap,
+      alphaMap: std.alphaMap,
+      transparent: std.transparent,
+      opacity: std.opacity,
+      side: std.side,
+      alphaTest: std.alphaTest,
+      depthWrite: std.depthWrite,
+      vertexColors: std.vertexColors,
+    });
+    toon.name = std.name;
+    this.toonCache.set(m, toon);
+    return toon;
+  }
+
+  /** Contorno de tinta sobre la silueta del mesh (estilo cómic). */
+  private addInk(mesh: THREE.Mesh, material: THREE.Material): void {
+    if ((material as THREE.MeshStandardMaterial).transparent) return;
+    const edges = new THREE.EdgesGeometry(mesh.geometry, 34);
+    if (!edges.attributes.position || edges.attributes.position.count < 6) { edges.dispose(); return; }
+    const line = new THREE.LineSegments(edges, this.inkMaterial);
+    line.name = 'ink-outline';
+    line.scale.setScalar(1.002);
+    line.renderOrder = 3;
+    mesh.add(line);
+  }
+
+  /** Estilo de las piezas: toon + contorno, sin tocar la placa ni los cables. */
+  private stylize(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as any).isLineSegments) return;
+      const wasArray = Array.isArray(mesh.material);
+      const mats = wasArray ? (mesh.material as THREE.Material[]) : [mesh.material as THREE.Material];
+      const converted = mats.map((m) => this.toToon(m));
+      mesh.material = wasArray ? converted : converted[0];
+      if (converted[0]) this.addInk(mesh, converted[0]);
+    });
+  }
+
   private boardTexture(): THREE.CanvasTexture {
     const PX = 40; // px por unidad (agujero)
     const cv = document.createElement('canvas');
@@ -253,78 +321,101 @@ export class BreadboardScene {
     const ctx = cv.getContext('2d')!;
     const X = (x: number) => (x + 17) * PX;
     const Y = (z: number) => (z + 10) * PX;
+    const W = cv.width;
+    const H = cv.height;
 
-    ctx.fillStyle = '#f7f4ec';
-    ctx.fillRect(0, 0, cv.width, cv.height);
-
-    // zonas de rieles
-    ctx.fillStyle = '#ece7d8';
-    ctx.fillRect(0, Y(-9.8), cv.width, Y(-7.2) - Y(-9.8));
-    ctx.fillRect(0, Y(7.2), cv.width, Y(9.8) - Y(7.2));
-
-    // canal central
-    ctx.fillStyle = '#ddd5c2';
-    ctx.fillRect(0, Y(-0.95), cv.width, Y(0.95) - Y(-0.95));
-    ctx.fillStyle = 'rgba(90,80,55,0.35)';
-    ctx.fillRect(0, Y(-0.95), cv.width, 3);
-    ctx.fillRect(0, Y(0.95) - 3, cv.width, 3);
-
-    const hole = (x: number, z: number, size: number) => {
-      const px = X(x), py = Y(z), h = size / 2;
-      ctx.fillStyle = '#22262f';
-      ctx.beginPath();
-      ctx.roundRect(px - h, py - h, size, size, size * 0.32);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.32)';
-      ctx.fillRect(px - h + 2, py - h + 1.5, size - 4, 3);
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.fillRect(px - h + 2, py + h - 4.5, size - 4, 3);
-    };
-
-    // agujeros del campo (los que importan)
-    for (const x of HOLE_COLS) for (const z of FIELD_ROWS) hole(x, z, 18);
-    // agujeros de rieles
-    for (const x of HOLE_COLS) for (const z of [-9, -8, 8, 9]) hole(x, z, 13);
-
-    // líneas de rieles + y −
-    const railLine = (z: number, color: string) => {
-      ctx.strokeStyle = color; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(X(-15.7), Y(z)); ctx.lineTo(X(15.7), Y(z)); ctx.stroke();
-    };
-    railLine(-9, '#dc2626'); railLine(-8, '#2563eb');
-    railLine(8, '#2563eb'); railLine(9, '#dc2626');
-
-    ctx.textAlign = 'center';
-    ctx.font = '700 21px Arial, sans-serif';
-    for (let x = -14; x <= 14; x += 4) {
-      ctx.fillStyle = '#dc2626';
-      ctx.fillText('+', X(x), Y(-9) - 12);
-      ctx.fillText('+', X(x), Y(9) + 30);
-      ctx.fillStyle = '#2563eb';
-      ctx.fillText('−', X(x), Y(-8) + 30);
-      ctx.fillText('−', X(x), Y(8) - 12);
+    // Papel crema con grano sutil (estilo cuaderno de dibujo)
+    ctx.fillStyle = '#f7f1e2';
+    ctx.fillRect(0, 0, W, H);
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = `rgba(120,100,70,${0.012 + rnd() * 0.02})`;
+      ctx.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 2, 1);
     }
 
-    // Plano cartesiano de la placa: X = columna (1..31), Y = fila (a..j).
-    // Eje X: el número de CADA columna, en el canal central.
-    ctx.font = '700 13px Arial, sans-serif';
-    ctx.fillStyle = '#6b7280';
+    // Línea "a mano": polilínea con temblor determinista
+    const ink = (x1: number, y1: number, x2: number, y2: number, color: string, width: number, amp = 0.9) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+      ctx.beginPath();
+      const steps = Math.max(2, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 16));
+      const nx = -(y2 - y1), ny = x2 - x1;
+      const nlen = Math.hypot(nx, ny) || 1;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const j = i === 0 || i === steps ? 0 : Math.sin(t * 17.3 + x1 * 0.021) * amp;
+        const px = x1 + (x2 - x1) * t + (nx / nlen) * j;
+        const py = y1 + (y2 - y1) * t + (ny / nlen) * j;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    };
+
+    // Zonas de rieles con tinte suave
+    ctx.fillStyle = 'rgba(214,86,86,0.07)';
+    ctx.fillRect(0, Y(-9.8), W, Y(-7.2) - Y(-9.8));
+    ctx.fillStyle = 'rgba(70,110,200,0.06)';
+    ctx.fillRect(0, Y(7.2), W, Y(9.8) - Y(7.2));
+
+    // Canal central hundido
+    ctx.fillStyle = '#ece3ce';
+    ctx.fillRect(0, Y(-0.95), W, Y(0.95) - Y(-0.95));
+    ink(0, Y(-0.95), W, Y(-0.95), '#c9bda3', 2.2, 1.3);
+    ink(0, Y(0.95), W, Y(0.95), '#c9bda3', 2.2, 1.3);
+
+    // Borde dibujado de la placa
+    ctx.strokeStyle = '#d9cdb4'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(12, 12, W - 24, H - 24, 22); ctx.stroke();
+
+    // Rieles: rojo (+) y azul (−)
+    ink(X(-15.7), Y(-9), X(15.7), Y(-9), '#d95b5b', 3, 0.9);
+    ink(X(-15.7), Y(-8), X(15.7), Y(-8), '#5a7fd0', 3, 0.9);
+    ink(X(-15.7), Y(8), X(15.7), Y(8), '#5a7fd0', 3, 0.9);
+    ink(X(-15.7), Y(9), X(15.7), Y(9), '#d95b5b', 3, 0.9);
+
+    const hand = '"Segoe Print", "Comic Sans MS", cursive';
+    ctx.textAlign = 'center';
+    ctx.font = `700 21px ${hand}`;
+    for (let x = -14; x <= 14; x += 5) {
+      ctx.fillStyle = '#cf5555';
+      ctx.fillText('+', X(x), Y(-9) - 10);
+      ctx.fillText('+', X(x), Y(9) + 27);
+      ctx.fillStyle = '#4f74c4';
+      ctx.fillText('−', X(x), Y(-8) + 27);
+      ctx.fillText('−', X(x), Y(8) - 10);
+    }
+
+    // Agujeros: sombra + borde + hueco + brillo. El CENTRO es exacto en la rejilla.
+    const hole = (x: number, z: number, r: number) => {
+      const px = X(x), py = Y(z);
+      const ellipse = (cx: number, cy: number, rx: number, ry: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      };
+      ellipse(px + 1, py + 1.6, r + 1.8, r * 0.82 + 1.4, 'rgba(105,88,58,0.22)');
+      ellipse(px, py, r + 2.2, r * 0.82 + 1.8, '#e6dcc7');
+      ellipse(px, py, r, r * 0.82, '#2e333d');
+      ellipse(px - r * 0.28, py - r * 0.3, r * 0.34, r * 0.2, 'rgba(255,255,255,0.35)');
+    };
+    for (const x of HOLE_COLS) for (const z of FIELD_ROWS) hole(x, z, 5.2);
+    for (const x of HOLE_COLS) for (const z of [-9, -8, 8, 9]) hole(x, z, 4.0);
+
+    // Plano cartesiano: X = columna (1..31) en el canal; Y = fila (a..j) en ambos bordes
+    ctx.font = `700 14px ${hand}`;
+    ctx.fillStyle = '#6d6452';
     for (const x of HOLE_COLS) ctx.fillText(String(x + 16), X(x), Y(0) + 5);
-    // Eje Y: la letra de CADA fila, en ambos bordes (izquierda y derecha).
-    ctx.font = '700 20px Arial, sans-serif';
-    ctx.fillStyle = '#3f4c63';
+    ctx.font = `700 21px ${hand}`;
+    ctx.fillStyle = '#5a5346';
     FIELD_ROWS.forEach((z, i) => {
       ctx.textAlign = 'right';
       ctx.fillText(ROW_LETTERS[i], X(-16.05), Y(z) + 7);
       ctx.textAlign = 'left';
       ctx.fillText(ROW_LETTERS[i], X(16.05), Y(z) + 7);
     });
-    ctx.textAlign = 'center';
-    // marca de la placa
-    ctx.font = '600 15px Arial, sans-serif';
-    ctx.fillStyle = '#9aa5b5';
     ctx.textAlign = 'right';
-    ctx.fillText('MB-102 · ProtoFoto 3D', X(16.6), Y(9.75));
+    ctx.font = `600 16px ${hand}`;
+    ctx.fillStyle = '#a3987e';
+    ctx.fillText('MB-102 · ProtoFoto 3D', X(16.5), Y(9.72));
     ctx.textAlign = 'left';
 
     const tex = new THREE.CanvasTexture(cv);
@@ -335,45 +426,77 @@ export class BreadboardScene {
 
   private buildBoard(): THREE.Group {
     const g = new THREE.Group();
-    const sideMat = new THREE.MeshStandardMaterial({ color: 0xe9e4d6, roughness: 0.9 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(34, 1.1, 20), sideMat);
-    box.position.y = -0.56;
-    box.receiveShadow = true;
-    box.name = 'protoboard-body';
-    g.add(box);
+
+    // Cuerpo grueso con esquinas redondeadas y una base más oscura: lectura 3D.
+    const body = new THREE.Mesh(
+      new RoundedBoxGeometry(34, 1.3, 20, 5, 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xefe7d6, roughness: 0.88, metalness: 0.02 }),
+    );
+    body.position.y = -0.65;
+    body.receiveShadow = true;
+    body.name = 'protoboard-body';
+    g.add(body);
+
+    const base = new THREE.Mesh(
+      new RoundedBoxGeometry(34.5, 0.3, 20.5, 3, 0.35),
+      new THREE.MeshStandardMaterial({ color: 0xd9cfb9, roughness: 0.92 }),
+    );
+    base.position.y = -1.28;
+    base.receiveShadow = true;
+    g.add(base);
 
     const top = new THREE.Mesh(
-      new THREE.PlaneGeometry(34, 20),
-      new THREE.MeshStandardMaterial({ map: this.boardTexture(), roughness: 0.92, metalness: 0 }),
+      new THREE.PlaneGeometry(33.9, 19.9),
+      new THREE.MeshStandardMaterial({ map: this.boardTexture(), roughness: 0.9, metalness: 0.02 }),
     );
     top.rotation.x = -Math.PI / 2;
-    top.position.y = 0.001;
+    top.position.y = 0.012;
     top.receiveShadow = true;
     top.name = 'protoboard-top';
     g.add(top);
 
-    // Relieve real de los agujeros del campo (instanciado)
-    const holeGeo = new THREE.BoxGeometry(0.46, 0.07, 0.46);
-    const holeMat = new THREE.MeshStandardMaterial({ color: 0x1f232d, roughness: 0.45, metalness: 0.35 });
-    const holes = new THREE.InstancedMesh(holeGeo, holeMat, HOLE_COLS.length * FIELD_ROWS.length);
+    // Canal central en relieve
+    const ridgeMat = new THREE.MeshStandardMaterial({ color: 0xcdc2a8, roughness: 0.9 });
+    for (const z of [-0.95, 0.95]) {
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(33.8, 0.05, 0.1), ridgeMat);
+      ridge.position.set(0, 0.03, z);
+      g.add(ridge);
+    }
+
+    // Tomas de agujero en 3D (campo + rieles) instanciadas: una sola draw call.
+    const socketGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.1, 10);
+    const socketMat = new THREE.MeshStandardMaterial({ color: 0x20242c, roughness: 0.5, metalness: 0.2 });
+    const socketRows = [...FIELD_ROWS, -9, -8, 8, 9];
+    const sockets = new THREE.InstancedMesh(socketGeo, socketMat, HOLE_COLS.length * socketRows.length);
     const dummy = new THREE.Object3D();
     let hi = 0;
     for (const x of HOLE_COLS) {
-      for (const z of FIELD_ROWS) {
-        dummy.position.set(x, 0.035, z);
-        dummy.rotation.set(0, 0, 0);
+      for (const z of socketRows) {
+        dummy.position.set(x, 0.03, z);
         dummy.updateMatrix();
-        holes.setMatrixAt(hi++, dummy.matrix);
+        sockets.setMatrixAt(hi++, dummy.matrix);
       }
     }
-    holes.instanceMatrix.needsUpdate = true;
-    holes.name = 'holes-field';
-    g.add(holes);
+    sockets.instanceMatrix.needsUpdate = true;
+    sockets.name = 'holes-sockets';
+    g.add(sockets);
+
+    // Tornillos de esquina
+    const screwMat = new THREE.MeshStandardMaterial({ color: 0xb9bec7, roughness: 0.3, metalness: 0.85 });
+    const slotMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.5 });
+    for (const [x, z] of [[-16.2, -9.2], [16.2, -9.2], [-16.2, 9.2], [16.2, 9.2]] as const) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.1, 12), screwMat);
+      screw.position.set(x, 0.03, z);
+      g.add(screw);
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.05), slotMat);
+      slot.position.set(x, 0.085, z);
+      g.add(slot);
+    }
 
     const footMat = new THREE.MeshStandardMaterial({ color: 0xd8d2bf, roughness: 0.9 });
     for (const [x, z] of [[-15, -8], [15, -8], [-15, 8], [15, 8]] as const) {
       const foot = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 1.4), footMat);
-      foot.position.set(x, -1.3, z);
+      foot.position.set(x, -1.55, z);
       g.add(foot);
     }
     return g;
@@ -386,6 +509,7 @@ export class BreadboardScene {
       const mat = (mesh as any).material as THREE.Material | THREE.Material[] | undefined;
       const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
       for (const m of mats) {
+        if (m === this.inkMaterial) continue; // material compartido por todos los contornos
         const anyM = m as any;
         if (anyM.map && !anyM.userData?.keepMap) anyM.map.dispose();
         m.dispose();
@@ -416,6 +540,7 @@ export class BreadboardScene {
     this.glowSprites = [];
     this.flowMats = [];
     this.heatMats = [];
+    this.toonCache.clear();
     this.compGroups.clear();
     this.wireMeshes.clear();
 
@@ -424,6 +549,7 @@ export class BreadboardScene {
       if (!p) continue;
       const label = `${comp.id}${comp.value ? ' · ' + comp.value : ''}`;
       const group = buildComponentProcedural(comp.type, comp.id, label);
+      this.stylize(group);
       group.position.set(p.x, 0, p.z);
       group.rotation.y = p.rotY;
       const isHighlighted = highlightComponentId === comp.id;
@@ -440,7 +566,7 @@ export class BreadboardScene {
           mesh.receiveShadow = true;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const m of mats) {
-            const std = m as THREE.MeshStandardMaterial;
+            const std = m as THREE.MeshToonMaterial;
             if (!('emissive' in std)) continue;
             if (heatBase > 0 && comp.type !== 'led') {
               std.emissive.setHex(0xff4400);
@@ -462,6 +588,37 @@ export class BreadboardScene {
       });
       this.dynamic.add(group);
       this.compGroups.set(comp.id, group);
+
+      // Único GLB: el Arduino Uno. Se cambia en cuanto carga, sin bloquear el
+      // primer pintado; si la escena se rehizo entretanto, el clon se descarta.
+      if (comp.type === 'arduino-uno') {
+        void buildComponent(comp.type, comp.id, label).then((glb) => {
+          if (this.disposed || this.compGroups.get(comp.id) !== group) {
+            this.disposeObject(glb);
+            return;
+          }
+          const pos = group.position.clone();
+          const rotY = group.rotation.y;
+          this.dynamic.remove(group);
+          this.disposeObject(group);
+          this.stylize(glb);
+          glb.position.copy(pos);
+          glb.rotation.y = rotY;
+          this.dynamic.add(glb);
+          this.compGroups.set(comp.id, glb);
+          if (isHighlighted) {
+            glb.traverse((o) => {
+              const m = o as THREE.Mesh;
+              if (!m.isMesh) return;
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mm of mats) {
+                const std = mm as THREE.MeshToonMaterial;
+                if ('emissive' in std) { std.emissive.setHex(0xffb020); std.emissiveIntensity = 0.85; }
+              }
+            });
+          }
+        }).catch(() => { /* se queda el procedural */ });
+      }
 
       if (isPowered && (comp.type === 'led' || comp.type === 'seven-segment')) {
         const isLed = comp.type === 'led';

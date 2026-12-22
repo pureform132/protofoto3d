@@ -15,6 +15,7 @@ import { layoutCircuit, makeSteps, type Placement } from './lib/layout';
 import { demoCircuit } from './lib/demo';
 import { applyCircuitActions, type AppliedActionResult } from './lib/circuitActions';
 import { parseLocalCommand } from './lib/localCommands';
+import Markdown from './Markdown';
 type SceneHandle = {
   setScene: (...args: any[]) => void;
   setAutoRotate: (v: boolean) => void;
@@ -45,7 +46,8 @@ async function fileToDataUrl(file: File): Promise<string> {
       i.onerror = () => reject(new Error('No se pudo leer la imagen.'));
       i.src = url;
     });
-    const max = 1280;
+    // 1024 px basta para leer valores y esquemas, y acelera la visión (menos tokens).
+    const max = 1024;
     const scale = Math.min(1, max / Math.max(img.width || max, img.height || max));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -55,7 +57,7 @@ async function fileToDataUrl(file: File): Promise<string> {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.85);
+    return canvas.toDataURL('image/jpeg', 0.8);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -542,6 +544,7 @@ export default function App() {
 
   const firstResistor = spec.components.find((c) => c.type === 'resistor' || c.type === 'potentiometer');
   const quickQuestions = [
+    'Dame el código Arduino de este circuito',
     'Agrega un LED verde en paralelo',
     firstResistor ? `¿Qué pasa si cambio ${firstResistor.id} a 1 kΩ?` : '¿Qué pasa si cambio la fuente a 9V?',
     '¿Cuál componente consume más potencia?',
@@ -958,7 +961,9 @@ export default function App() {
 
           <div className="chatBox">
             {chat.map((m, i) => (
-              <div key={i} className={`bubble ${m.role}`}>{m.text}</div>
+              <div key={i} className={`bubble ${m.role}`}>
+                {m.role === 'assistant' ? <Markdown>{m.text}</Markdown> : m.text}
+              </div>
             ))}
             {chatBusy && <div className="bubble assistant typing">Pensando<span>.</span><span>.</span><span>.</span></div>}
             <div ref={chatEndRef} />

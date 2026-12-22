@@ -5,6 +5,7 @@ import { buildersC } from './partsC';
 import { buildersD } from './partsD';
 import { buildersE } from './partsE';
 import type { ComponentType } from '../types';
+import { hasGlbModel, buildGlbComponent } from './glbRegistry';
 
 export type BuilderFn = (id: string, label: string) => THREE.Group;
 
@@ -109,9 +110,21 @@ export function buildComponentProcedural(type: ComponentType, id: string, label:
 }
 
 /**
- * Construye un componente con el modelo procedural de siempre.
- * Nunca lanza: la escena 3D siempre recibe un grupo válido.
+ * Construye un componente: solo el Arduino Uno intenta el GLB; el resto usa
+ * el modelo procedural. Nunca lanza: si el GLB falla, cae al procedural.
  */
-export function buildComponent(type: ComponentType, id: string, label: string): THREE.Group {
+export async function buildComponent(
+  type: ComponentType,
+  id: string,
+  label: string,
+): Promise<THREE.Group> {
+  if (hasGlbModel(type)) {
+    try {
+      const glb = await buildGlbComponent(type, id, label);
+      if (glb) return glb;
+    } catch {
+      // cae al procedural
+    }
+  }
   return buildComponentProcedural(type, id, label);
 }
