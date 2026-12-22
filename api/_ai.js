@@ -48,7 +48,7 @@ function toGeminiContents(messages) {
   return contents;
 }
 
-async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, thinkingLevel } = {}) {
+async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, thinkingLevel, json = false } = {}) {
   const { apiKey, model } = geminiConfig();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -57,7 +57,7 @@ async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, think
     const generationConfig = {
       maxOutputTokens: maxTokens,
       temperature: 0.15,
-      responseMimeType: 'text/plain',
+      responseMimeType: json ? 'application/json' : 'text/plain',
       ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
     };
     const request = () => fetch(url, {
@@ -105,20 +105,67 @@ export async function callChat(messages, opts = {}) {
     throw err;
   }
   // Effort medio: suficiente para entender el circuito sin disparar la latencia.
-  return callGemini(messages, { thinkingLevel: 'medium', ...opts });
+  // JSON nativo: chat y analyze esperan un objeto JSON válido.
+  return callGemini(messages, { thinkingLevel: 'medium', json: true, ...opts });
+}
+
+/** Primer objeto JSON balanceado, respetando strings y escapes (ignora llaves en ```cpp). */
+function firstJsonObject(s) {
+  const start = s.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return s.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/** Escapa saltos de línea/tabs literales dentro de strings (JSON "casi válido"). */
+function escapeControlsInStrings(s) {
+  let out = '';
+  let inStr = false;
+  let esc = false;
+  for (const ch of s) {
+    if (esc) { out += ch; esc = false; continue; }
+    if (ch === '\\' && inStr) { out += ch; esc = true; continue; }
+    if (ch === '"') { inStr = !inStr; out += ch; continue; }
+    if (inStr && ch === '\n') { out += '\\n'; continue; }
+    if (inStr && ch === '\r') { out += '\\r'; continue; }
+    if (inStr && ch === '\t') { out += '\\t'; continue; }
+    out += ch;
+  }
+  return out;
 }
 
 export function extractJson(text) {
   if (!text) return null;
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  // Solo quita la cerca si envuelve TODO el texto (una ```cpp interna no debe cortar).
+  const fenced = text.match(/^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i);
   const candidate = fenced ? fenced[1] : text;
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
+  const span = firstJsonObject(candidate);
+  if (!span) return null;
   try {
-    return JSON.parse(candidate.slice(start, end + 1));
+    return JSON.parse(span);
   } catch {
-    return null;
+    try {
+      return JSON.parse(escapeControlsInStrings(span));
+    } catch {
+      return null;
+    }
   }
 }
 
