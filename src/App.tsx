@@ -911,7 +911,7 @@ export default function App() {
                     <span className="compId">{c.id}</span>
                     <span className="compType">{compLabel(c.type)}</span>
                     {c.confidence && c.confidence !== 'alta' && (
-                      <span className={`confBadge ${c.confidence}`}>{c.confidence === 'baja' ? 'Revisa este valor' : 'Valor dudoso'}</span>
+                      <span className={`confBadge ${c.confidence}`}>{c.confidence === 'baja' ? (en ? 'Check this value' : 'Revisa este valor') : (en ? 'Uncertain value' : 'Valor dudoso')}</span>
                     )}
                     <button type="button" className="miniBtn danger" aria-label={`Borrar ${c.id}`} onClick={(e) => { e.stopPropagation(); deleteComp(c.id); }}>
                       <Trash2 size={15} />
@@ -919,19 +919,19 @@ export default function App() {
                   </div>
                   <div className="compGrid">
                     <label>
-                      <span>Nombre</span>
+                      <span>{en ? 'Name' : 'Nombre'}</span>
                       <input className="textInput small" value={c.name} onClick={(e) => e.stopPropagation()}
                         onChange={(e) => updateComp(c.id, { name: e.target.value })} />
                     </label>
                     <label>
-                      <span>Tipo</span>
+                      <span>{en ? 'Type' : 'Tipo'}</span>
                       <select className="textInput small" value={c.type} onClick={(e) => e.stopPropagation()}
                         onChange={(e) => changeCompType(c, e.target.value as ComponentType)}>
                         {COMPONENT_TYPES.map((t) => <option key={t} value={t}>{compLabel(t)}</option>)}
                       </select>
                     </label>
                     <label>
-                      <span>Valor</span>
+                      <span>{en ? 'Value' : 'Valor'}</span>
                       <input className="textInput small" value={c.value} onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
                           const v = e.target.value;
