@@ -83,11 +83,11 @@ async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, think
       err.detail = text.slice(0, 600);
       throw err;
     }
-    const json = JSON.parse(text);
-    const parts = json?.candidates?.[0]?.content?.parts ?? [];
+    const data = JSON.parse(text);
+    const parts = data?.candidates?.[0]?.content?.parts ?? [];
     const out = parts.map((p) => p.text || '').filter(Boolean).join('');
     if (out) return out;
-    const blocked = json?.promptFeedback?.blockReason || json?.candidates?.[0]?.finishReason;
+    const blocked = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
     const err = new Error('Gemini no devolvió texto');
     err.status = 502;
     err.detail = String(blocked || 'sin contenido');
