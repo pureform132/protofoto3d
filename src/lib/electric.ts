@@ -303,7 +303,7 @@ export function normalizeCircuit(raw: any): CircuitSpec {
     if (!terms.some((x) => x.toLowerCase() === tl)) {
       // Terminales genéricos (pos/neg) sobre tipos ya tipados: mapear al primer/segundo terminal real
       if (tl === 'vin') t = terms.includes('VIN') ? 'VIN' : terms.includes('VCC') ? 'VCC' : terms[0];
-      else if (['out', 'out+', 'salida', 'output'].includes(tl)) {
+      else if (['out', 'out+', 'salida', 'output', 'pwm', 'sig', 'signal', 'data', 'senal', 'señal'].includes(tl)) {
         t = terms.includes('OUT+') ? 'OUT+'
           : terms.includes('NO') ? 'NO'
           : comp.type === 'potentiometer' ? '2'
