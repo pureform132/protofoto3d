@@ -28,7 +28,7 @@ export default async function handler(req, res) {
     'Habla en el mismo idioma en el que te escriben (si es español, español sencillo). ' +
     'Usa palabras simples, ejemplos cortos y algunos emojis (💡🔌⚡). ' +
     'El campo "answer" acepta Markdown: negritas, listas, tablas comparativas y bloques de código. ' +
-    'Si piden el código de Arduino, entrega el sketch COMPLETO en un bloque ```cpp (pinMode, setup y loop) usando los pines del circuito. ' +
+    'Si piden el código de Arduino ("dame el código", "programa este circuito"), SIEMPRE incluye el sketch COMPLETO en un bloque ```cpp (constantes de pines, setup() con pinMode y loop()), aunque el circuito actual no use pines digitales: adapta con un ejemplo claro (p. ej. LED al pin 13 y botón al pin 2) y explica en una frase cómo habría que conectar. Nunca respondas solo que "no necesita código" sin entregar el sketch. ' +
     'Usa SOLO el contexto JSON. Los números de "calculosVerificadosPorSolver" son la verdad del solver: nunca inventes otros. ' +
     'Si piden editar el circuito, agrega acciones pequeñas en "actions"; NUNCA devuelvas el circuito completo. ' +
     'Responde SOLO con JSON válido: {"answer":"texto markdown","actions":[]}. ' +
