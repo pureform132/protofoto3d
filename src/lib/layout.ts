@@ -122,9 +122,10 @@ const DEFS: Record<string, CompDef> = {
     half: { x: 1.7, z: 1 },
   },
   'arduino-uno': {
+    // Dos filas como el Uno real (y como el GLB): power a la derecha, digital a la izquierda.
     legs: [
-      { t: '5V', dx: 3.1, dz: -3 }, { t: 'GND', dx: 3.1, dz: -2 },
-      { t: 'D2', dx: 3.1, dz: -1 }, { t: 'D13', dx: 3.1, dz: 1 },
+      { t: '5V', dx: 3, dz: -1 }, { t: 'GND', dx: 3, dz: -2 },
+      { t: 'D2', dx: -3, dz: -3 }, { t: 'D13', dx: -3, dz: 0 },
     ],
     half: { x: 3.2, z: 4.6 },
     prefRot: [90],

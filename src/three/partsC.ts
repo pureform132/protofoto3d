@@ -278,8 +278,8 @@ function dipBody(width: number, length: number, height: number, bottomY: number,
 }
 
 // ---------------------------------------------------------------- Arduino Uno
-// Board 6.2 (x) x 9 (z). Reference terminals on the +X edge: x = +3.1,
-// z = -3.4 (5V), -2.4 (GND), -1.2 (D2), +1.2 (D13).
+// Board 6.2 (x) x 9 (z). Referencia en dos filas (como el Uno real y el GLB):
+// derecha (+X): 5V (3,-1), GND (3,-2) · izquierda (-X): D2 (-3,-3), D13 (-3,0).
 
 function buildArduinoUno(id: string, label: string): THREE.Group {
   const group = new THREE.Group();
@@ -382,25 +382,27 @@ function buildArduinoUno(id: string, label: string): THREE.Group {
   box(group, 0.26, 0.11, 0.17, MAT.ledGreen, -1.15, top + 0.055, -2.05);
   group.add(flatOnTop(makeTextPlane('TX RX', 0.8, 0.28, 56), -1.15, top + 0.012, -1.55));
 
-  // --- Headers del borde +X: tiras negras con pines dorados EXACTOS en los
-  // terminales de referencia (x = +3.1) + pines extra de cabecera continua.
-  const headerX = 2.9;
-  box(group, 0.44, 0.28, 3.4, MAT.black, headerX, top + 0.14, -2.3); // 5V/GND/D2
-  box(group, 0.44, 0.28, 1.5, MAT.black, headerX, top + 0.14, 1.2); // D13
-  const terminals: Array<{ name: string; z: number }> = [
-    { name: '5V', z: -3 },
-    { name: 'GND', z: -2 },
-    { name: 'D2', z: -1 },
-    { name: 'D13', z: 1 },
+  // --- Headers en ambos bordes: tiras negras con pines dorados EXACTOS en los
+  // terminales de referencia del layout (power a la derecha, digital a la izquierda).
+  box(group, 0.44, 0.28, 3.4, MAT.black, 2.9, top + 0.14, -2.3); // fila power (+X)
+  box(group, 0.44, 0.28, 4.4, MAT.black, -2.9, top + 0.14, -1.5); // fila digital (-X)
+  const terminals: Array<{ name: string; x: number; z: number }> = [
+    { name: '5V', x: 3, z: -1 },
+    { name: 'GND', x: 3, z: -2 },
+    { name: 'D2', x: -3, z: -3 },
+    { name: 'D13', x: -3, z: 0 },
   ];
   for (const t of terminals) {
-    headerPinUp(group, 3.1, top + 0.28, t.z); // pin dorado visible en x = +3.1
-    pin(group, 3.1, t.z, top + 0.1, MAT.gold); // pata r=0.1 hasta y = -0.8
-    group.add(flatOnTop(makeTextPlane(t.name, 0.85, 0.3, 66), 2.22, top + 0.012, t.z));
-    box(group, 0.34, 0.02, 0.06, MAT.whiteMark, 2.72, top + 0.29, t.z);
+    headerPinUp(group, t.x, top + 0.28, t.z); // pin dorado visible en el borde
+    pin(group, t.x, t.z, top + 0.1, MAT.gold); // pata r=0.1 hasta y = -0.8
+    group.add(flatOnTop(makeTextPlane(t.name, 0.85, 0.3, 66), t.x > 0 ? 2.22 : -2.22, top + 0.012, t.z));
+    box(group, 0.34, 0.02, 0.06, MAT.whiteMark, t.x > 0 ? 2.72 : -2.72, top + 0.29, t.z);
   }
-  for (const ez of [-3.9, -2.9, -1.9, -0.75, 0.65, 1.75]) {
+  for (const ez of [-3.9, -2.9, -0.1, 0.65, 1.75]) {
     headerPinUp(group, 3.02, top + 0.24, ez);
+  }
+  for (const ez of [-3.9, -2.0, -1.0, 1.0, 2.0]) {
+    headerPinUp(group, -3.02, top + 0.24, ez);
   }
 
   // --- Serigrafía principal de la placa
