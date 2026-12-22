@@ -122,13 +122,29 @@ async function callGemini(messages, { timeoutMs = 58000, maxTokens = 1600, think
   }
 }
 
+/** OpenAI-compatible: algunos endpoints rechazan campos extra (detail) en image_url. */
+function toOpenAICompatMessages(messages) {
+  return (messages ?? []).map((m) => {
+    if (typeof m.content === 'string' || !Array.isArray(m.content)) return m;
+    return {
+      ...m,
+      content: m.content.map((p) => {
+        if (p && typeof p === 'object' && p.type === 'image_url' && p.image_url?.url) {
+          return { type: 'image_url', image_url: { url: p.image_url.url } };
+        }
+        return p;
+      }),
+    };
+  });
+}
+
 async function callOpenAICompat(cfg, messages, { timeoutMs = 25000, maxTokens = 1600 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const body = {
       model: cfg.model,
-      messages,
+      messages: toOpenAICompatMessages(messages),
       stream: false,
       temperature: 0.15,
       max_tokens: maxTokens,
@@ -176,9 +192,15 @@ async function callGeminiWithRetries(messages, opts) {
     // JSON nativo: chat y analyze esperan un objeto JSON válido.
     return await callGemini(messages, { ...base, json: true });
   } catch (err) {
+    const aborted = err.name?.includes('Abort');
+    // 503/429 transitorios (modelo saturado): un reintento tras una pausa breve.
+    if (!aborted && (err.status === 503 || err.status === 429)) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return callGemini(messages, { ...base, json: true });
+    }
     // Si el modelo no soporta el modo JSON (400/404/422), se reintenta en texto;
     // extractJson() ya tolera cercas y prosa alrededor del objeto.
-    const retriable = !err.name?.includes('Abort') && [400, 404, 422].includes(err.status);
+    const retriable = !aborted && [400, 404, 422].includes(err.status);
     if (!retriable) throw err;
     return callGemini(messages, { ...base, json: false });
   }
@@ -236,7 +258,8 @@ export async function callChatWithMeta(messages, opts = {}) {
       return { text, provider: attempt.provider, model: attempt.model, attempts: tried.join(' | ') || undefined };
     } catch (err) {
       lastErr = err;
-      tried.push(`${attempt.provider}/${attempt.model}:${err.status ?? err.name ?? 'error'}`);
+      const snippet = String(err.detail || '').replace(/\s+/g, ' ').slice(0, 160);
+      tried.push(`${attempt.provider}/${attempt.model}:${err.status ?? err.name ?? 'error'}${snippet ? ` (${snippet})` : ''}`);
     }
   }
   if (lastErr) {
